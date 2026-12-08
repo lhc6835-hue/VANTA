@@ -1,7 +1,7 @@
 // Web Audio 합성음 + 외부 CC0 음원 (Kenney / OpenGameArt)
 const rnd = (a, b) => a + Math.random() * (b - a);
 // 음원마다 원래 음량이 달라서 맞춰준다 (corridors -25dB, title -19.5dB, dread -16dB 평균)
-const BGM_LEVEL = { title: 0.6, corridors: 1.6 };
+const BGM_LEVEL = { title: 0.6, corridors: 0.9 };
 const DREAD_MAX = 0.5;
 
 export class AudioEngine {
@@ -115,7 +115,13 @@ export class AudioEngine {
     const s = c.createBufferSource(); s.buffer = this.buf['bgm_' + name]; s.loop = true;
     const g = c.createGain(); g.gain.value = 0;
     g.gain.setTargetAtTime(BGM_LEVEL[name] ?? 0.5, t, 2.0);
-    s.connect(g).connect(this.bgmBus); s.start(t);
+    if (name === 'corridors') {
+      // 원곡에 섞인 치직거리는 고음 노이즈를 걷어낸다
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1300; lp.Q.value = 0.5;
+      const lp2 = c.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 1300; lp2.Q.value = 0.5;
+      s.connect(lp).connect(lp2).connect(g);
+    } else s.connect(g);
+    g.connect(this.bgmBus); s.start(t);
     this.bgm[name] = { s, g };
     // 공포 레이어: 괴물이 가까울수록 커진다
     if (name === 'corridors' && !this.dread && this.has('bgm_dread')) {
@@ -279,7 +285,7 @@ export class AudioEngine {
     this.mGain.connect(this.mOcc).connect(this.mPan).connect(this.master);
     const send = c.createGain(); send.gain.value = 0.5; this.mPan.connect(send).connect(this.reverbSend);
     // 저음 드론 (비트가 생기게 살짝 어긋난 주파수)
-    for (const [f, a, type] of [[34, 0.5, 'sine'], [36.7, 0.45, 'sine'], [69, 0.12, 'triangle'], [103, 0.05, 'sawtooth']]) {
+    for (const [f, a, type] of [[34, 0.4, 'sine'], [36.7, 0.35, 'sine'], [69, 0.3, 'triangle'], [103, 0.1, 'sawtooth'], [138, 0.12, 'triangle'], [146.5, 0.1, 'triangle']]) {
       const o = c.createOscillator(); o.type = type; o.frequency.value = f;
       const g = c.createGain(); g.gain.value = a;
       o.connect(g).connect(this.mGain); o.start();
@@ -290,7 +296,7 @@ export class AudioEngine {
     this.mSloshG = c.createGain(); this.mSloshG.gain.value = 0.5;
     nz.connect(this.mSlosh).connect(this.mSloshG).connect(this.mGain); nz.start();
     const nz2 = this.src(this.noiseBuf, true);
-    this.mWet = c.createBiquadFilter(); this.mWet.type = 'bandpass'; this.mWet.frequency.value = 900; this.mWet.Q.value = 6;
+    this.mWet = c.createBiquadFilter(); this.mWet.type = 'bandpass'; this.mWet.frequency.value = 600; this.mWet.Q.value = 3;
     this.mWetG = c.createGain(); this.mWetG.gain.value = 0;
     nz2.connect(this.mWet).connect(this.mWetG).connect(this.mGain); nz2.start();
     this.gurgleT = 3;
@@ -305,16 +311,16 @@ export class AudioEngine {
     this.setPos(this.mPan, pos.x, 1.3, pos.z);
     const moving = Math.min(1, speed / 2);
     const base = state === 'dormant' ? 0.25 : 0.55 + moving * 0.45 + (state === 'hunt' ? 0.35 : 0);
-    this.mGain.gain.setTargetAtTime(base * 0.55, t, 0.3);
+    this.mGain.gain.setTargetAtTime(base * 0.8, t, 0.3);
     this.mOcc.frequency.setTargetAtTime(occluded ? 380 : 4200, t, 0.15);
     this.mSlosh.frequency.setTargetAtTime(160 + Math.random() * 260 * (0.3 + moving), t, 0.08);
     this.mSloshG.gain.setTargetAtTime(0.25 + moving * 0.9 * (0.6 + 0.4 * Math.random()), t, 0.05);
-    this.mWet.frequency.setTargetAtTime(500 + Math.random() * 1400, t, 0.03);
-    this.mWetG.gain.setTargetAtTime(Math.random() < 0.08 * (0.3 + moving) ? 0.35 : 0, t, 0.02);
+    this.mWet.frequency.setTargetAtTime(350 + Math.random() * 600, t, 0.03);
+    this.mWetG.gain.setTargetAtTime(Math.random() < 0.15 * (0.3 + moving) ? 0.12 : 0, t, 0.03);
     this.slimeT = (this.slimeT ?? 1) - dt * (0.3 + moving * 1.4);
     if (this.slimeT <= 0 && this.has('slime_1')) {
       this.slimeT = rnd(0.5, 1.3);
-      this.play(Math.random() < 0.7 ? 'slime_1' : 'slime_2', { dest: this.mGain, gain: rnd(3, 5.5), rate: rnd(0.45, 0.75), dur: rnd(0.4, 1.2), offset: Math.random() < 0.5 ? 0 : rnd(0, 0.3) });
+      this.play(Math.random() < 0.7 ? 'slime_1' : 'slime_2', { dest: this.mGain, gain: rnd(1.8, 3), rate: rnd(0.45, 0.7), dur: rnd(0.4, 1.2), lp: 1800, offset: Math.random() < 0.5 ? 0 : rnd(0, 0.3) });
     }
     this.gurgleT -= dt;
     if (this.gurgleT <= 0) {
@@ -411,11 +417,11 @@ export class AudioEngine {
 
   pop(x, z) {
     if (!this.ready) return;
-    this.play('zap', { at: [x, z, 2.4], gain: 0.5, offset: rnd(0, 4.5), dur: rnd(0.06, 0.18), hp: 1500 });
+    this.play('zap', { at: [x, z, 2.4], gain: 0.18, lp: 3500, offset: rnd(0, 4.5), dur: rnd(0.06, 0.18), hp: 1500 });
     const c = this.ctx, t = c.currentTime, out = this.at(x, z, 2.4);
     const s = this.src(this.noiseBuf);
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
-    const g = c.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    const g = c.createGain(); g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
     s.connect(hp).connect(g).connect(out); s.start(t, rnd(0, 2)); s.stop(t + 0.07);
     const o = c.createOscillator(); o.type = 'square'; o.frequency.value = 120;
     const og = c.createGain(); og.gain.setValueAtTime(0.08, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.12);

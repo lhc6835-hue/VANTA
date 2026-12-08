@@ -47,7 +47,7 @@ export function eyeMaterial(seed) {
       uLook: { value: new THREE.Vector3(0, 0, 1) },
       uTilt: { value: 0 }, uOpen: { value: 1 }, uPupil: { value: 1 }, uEnv: { value: 0.5 },
       uSeed: { value: seed }, uLidUp: { value: 0.42 }, uLidDown: { value: 0.3 },
-      uUpView: { value: new THREE.Vector3(0, 1, 0) }, uGlow: { value: 0.04 },
+      uUpView: { value: new THREE.Vector3(0, 1, 0) }, uGlow: { value: 0.3 },
     }]),
     vertexShader: /* glsl */`
       varying vec3 vN; varying vec3 vViewPos; varying vec3 vViewNrm;

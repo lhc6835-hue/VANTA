@@ -33,7 +33,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.82;
+renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -66,7 +66,7 @@ function buildWorld(seed) {
   const rng = mulberry32(seed ^ 0x9e3779b9);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
-  scene.fog = new THREE.FogExp2(new THREE.Color(0.018, 0.018, 0.014), 0.075);
+  scene.fog = new THREE.FogExp2(new THREE.Color(0.03, 0.03, 0.025), 0.05);
   const maze = new Maze(MAZE_SIZE, seed);
   const shared = createShared(maze);
   const level = buildLevel(maze, tex, shared, rng);
@@ -456,7 +456,7 @@ function update(dt) {
     objects.update(dt, time, lights);
     updateFlashlight(dt);
     // 주변광: 근처 등의 상태를 따른다
-    W.hemi.intensity = damp(W.hemi.intensity, lerp(0.015, 0.16, W.playerLight), 3, dt);
+    W.hemi.intensity = damp(W.hemi.intensity, lerp(0.05, 0.26, W.playerLight), 3, dt);
     if (state === 'title') W.playerLight = lights.levelAt(player.pos.x, player.pos.z);
     camera.updateMatrixWorld();
     audio.updateListener(camera);
