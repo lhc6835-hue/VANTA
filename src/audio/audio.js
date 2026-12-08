@@ -1,16 +1,23 @@
-// 모든 소리는 Web Audio로 실시간 합성한다 (외부 에셋 없음)
+// Web Audio 합성음 + 외부 CC0 음원 (Kenney / OpenGameArt)
 const rnd = (a, b) => a + Math.random() * (b - a);
+// 음원마다 원래 음량이 달라서 맞춰준다 (corridors -25dB, title -19.5dB, dread -16dB 평균)
+const BGM_LEVEL = { title: 0.6, corridors: 1.6 };
+const DREAD_MAX = 0.5;
 
 export class AudioEngine {
-  constructor() { this.ctx = null; this.ready = false; this.lastBeat = -10; this.volume = 0.9; }
+  constructor() { this.ctx = null; this.ready = false; this.lastBeat = -10; this.volume = 0.9; this.mobile = false; }
 
   init() {
     if (this.ctx) { this.ctx.resume(); return; }
-    const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    // 모바일은 버퍼를 넉넉히 잡아야 지직거림(언더런)이 안 생긴다
+    let ctx;
+    try { ctx = new AC({ latencyHint: this.mobile ? 'playback' : 'balanced' }); } catch { ctx = new AC(); }
+    this.ctx = ctx;
     this.master = ctx.createGain(); this.master.gain.value = this.volume;
     this.muffle = ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.25;
+    comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = 0.003; comp.release.value = 0.2;
     this.master.connect(this.muffle).connect(comp).connect(ctx.destination);
     // 좁은 복도 잔향
     this.reverb = ctx.createConvolver();
@@ -41,14 +48,18 @@ export class AudioEngine {
       'door_open_1', 'door_open_2', 'door_close_1', 'door_close_2', 'creak_1', 'creak_2', 'latch', 'click', 'clunk', 'bell',
       'slime_1', 'slime_2', 'boom', 'motor', 'power', 'zap', 'bgm_title', 'bgm_corridors', 'bgm_dread'];
     // 짧은 효과음 먼저, 큰 배경음은 나중에
-    await Promise.all(names.map(async (n) => {
+    // 다운로드는 병렬, 디코딩은 하나씩 (한꺼번에 디코딩하면 모바일에서 소리가 끊긴다)
+    const order = ['bgm_title', ...names.filter((n) => !n.startsWith('bgm_')), 'bgm_corridors', 'bgm_dread'];
+    const files = order.map((n) => fetch(new URL(`sfx/${n}.mp3`, document.baseURI)).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
+    for (let i = 0; i < order.length; i++) {
+      const n = order[i];
       try {
-        const r = await fetch(new URL(`sfx/${n}.mp3`, document.baseURI));
-        if (!r.ok) return;
-        this.buf[n] = await this.ctx.decodeAudioData(await r.arrayBuffer());
+        const data = await files[i];
+        if (!data) continue;
+        this.buf[n] = await new Promise((res, rej) => this.ctx.decodeAudioData(data, res, rej));
         if (n.startsWith('bgm_') && this.wantBgm) this.setBgm(this.wantBgm, true);
       } catch (e) { /* 실패하면 합성음으로 대체 */ }
-    }));
+    }
   }
 
   has(n) { return !!(this.buf && this.buf[n]); }
@@ -84,7 +95,7 @@ export class AudioEngine {
     if (!name || this.bgm[name] || !this.has('bgm_' + name)) return;
     const s = c.createBufferSource(); s.buffer = this.buf['bgm_' + name]; s.loop = true;
     const g = c.createGain(); g.gain.value = 0;
-    g.gain.setTargetAtTime(name === 'title' ? 0.55 : 0.32, t, 2.0);
+    g.gain.setTargetAtTime(BGM_LEVEL[name] ?? 0.5, t, 2.0);
     s.connect(g).connect(this.bgmBus); s.start(t);
     this.bgm[name] = { s, g };
     // 공포 레이어: 괴물이 가까울수록 커진다
@@ -143,9 +154,10 @@ export class AudioEngine {
 
   src(buf, loop = false) { const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = loop; if (loop) s.loopStart = 0; return s; }
 
-  panner(ref = 1.5, roll = 1.2) {
+  panner(ref = 1.5, roll = 1.2, hrtf = false) {
     const p = this.ctx.createPanner();
-    p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = roll; p.maxDistance = 60;
+    // HRTF는 패너 하나당 비용이 커서 괴물 목소리에만 (모바일은 전부 equalpower)
+    p.panningModel = hrtf && !this.mobile ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = roll; p.maxDistance = 60;
     return p;
   }
 
@@ -192,9 +204,11 @@ export class AudioEngine {
 
   updateHums(slots) {
     if (!this.ready) return;
-    this.ensureHums(slots.length);
+    const n = Math.min(slots.length, this.mobile ? 3 : 6);
+    this.ensureHums(n);
     const t = this.ctx.currentTime;
     slots.forEach((s, i) => {
+      if (i >= n) return;
       const h = this.hums[i];
       if (s.fixture) this.setPos(h.p, s.fixture.x, 2.4, s.fixture.z);
       const v = s.fixture ? s.fixture.level * s.fade : 0;
@@ -237,7 +251,7 @@ export class AudioEngine {
   // ----- 괴물 -----
   startMonsterVoice() {
     const c = this.ctx;
-    this.mPan = this.panner(2.2, 1.1);
+    this.mPan = this.panner(2.2, 1.1, true);
     this.mOcc = c.createBiquadFilter(); this.mOcc.type = 'lowpass'; this.mOcc.frequency.value = 3000;
     this.mGain = c.createGain(); this.mGain.gain.value = 0;
     this.mGain.connect(this.mOcc).connect(this.mPan).connect(this.master);
@@ -315,8 +329,8 @@ export class AudioEngine {
     if (!this.ready) return;
     const c = this.ctx, t = c.currentTime;
     this.fearG.gain.setTargetAtTime(Math.pow(fear, 1.6) * 0.6, t, 0.4);
-    if (this.dread) this.dread.g.gain.setTargetAtTime(Math.pow(fear, 1.2) * 0.7, t, 0.8);
-    const corr = this.bgm.corridors; if (corr) corr.g.gain.setTargetAtTime(0.32 * (1 - fear * 0.6), t, 0.8);
+    if (this.dread) this.dread.g.gain.setTargetAtTime(Math.pow(fear, 1.2) * DREAD_MAX, t, 0.8);
+    const corr = this.bgm.corridors; if (corr) corr.g.gain.setTargetAtTime(BGM_LEVEL.corridors * (1 - fear * 0.6), t, 0.8);
     this.fearLP.frequency.setTargetAtTime(300 + fear * 1600, t, 0.4);
     this.tinG.gain.setTargetAtTime(fear > 0.82 ? (fear - 0.82) * 0.03 : 0, t, 0.3);
     this.globalHum.gain.setTargetAtTime(0.006 * (1 - fear * 0.7), t, 0.5);
@@ -361,7 +375,14 @@ export class AudioEngine {
   }
 
   // ----- 단발 효과음 -----
-  at(x, z, y = 1.5) { const p = this.panner(1.2, 1.3); this.setPos(p, x, y, z); p.connect(this.master); p.connect(this.reverbSend); return p; }
+  at(x, z, y = 1.5, life = 15) {
+    const p = this.panner(1.2, 1.3); this.setPos(p, x, y, z); p.connect(this.master); p.connect(this.reverbSend);
+    setTimeout(() => { try { p.disconnect(); } catch {} }, life * 1000);
+    return p;
+  }
+
+  // 탭/클릭마다 컨텍스트를 깨운다 (iOS 'interrupted', 백그라운드 복귀 등)
+  wake() { if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); }
 
   pop(x, z) {
     if (!this.ready) return;

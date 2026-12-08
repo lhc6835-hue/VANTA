@@ -42,6 +42,7 @@ $('app').appendChild(renderer.domElement);
 const input = new Input(renderer.domElement);
 let touch = null;
 const audio = new AudioEngine();
+audio.mobile = TOUCH;
 audio.volume = settings.volume;
 const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.04, 90);
 
@@ -225,11 +226,12 @@ function restart() {
 }
 
 const wakeAudio = () => {
-  if (state !== 'title') return;
-  audio.init(); audio.setBgm('title');
+  if (state === 'title') { audio.init(); audio.setBgm('title'); }
+  audio.wake();
 };
-addEventListener('pointerdown', wakeAudio, { capture: true });
-addEventListener('keydown', wakeAudio, { capture: true });
+// iOS는 touchend/click 에서만 오디오 잠금이 풀린다
+for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, wakeAudio, { capture: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) audio.wake(); });
 
 input.onLockChange = (locked) => {
   if (!locked && state === 'playing') pauseGame();
