@@ -30,7 +30,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 0.82;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -60,12 +60,12 @@ function buildWorld(seed) {
   const rng = mulberry32(seed ^ 0x9e3779b9);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
-  scene.fog = new THREE.FogExp2(new THREE.Color(0.05, 0.042, 0.022), 0.052);
+  scene.fog = new THREE.FogExp2(new THREE.Color(0.018, 0.018, 0.014), 0.075);
   const maze = new Maze(MAZE_SIZE, seed);
   const shared = createShared(maze);
   const level = buildLevel(maze, tex, shared, rng);
   scene.add(level.group);
-  const hemi = new THREE.HemisphereLight(new THREE.Color(1, 0.94, 0.76), new THREE.Color(0.35, 0.28, 0.14), 0.3);
+  const hemi = new THREE.HemisphereLight(new THREE.Color(0.85, 0.86, 0.8), new THREE.Color(0.2, 0.19, 0.15), 0.1);
   scene.add(hemi);
   const lights = new LightSystem(scene, maze, level, Q);
 
@@ -175,6 +175,7 @@ function startGame() {
   audio.master.gain.value = settings.volume;
   input.lock();
   state = 'playing';
+  input.active = true;
   showScreen(null);
   hud.show(true);
   hud.objective();
@@ -190,6 +191,7 @@ function startGame() {
 function pauseGame() {
   if (state !== 'playing') return;
   state = 'paused';
+  input.active = false;
   showScreen('pause');
   audio.setPaused(true);
 }
@@ -197,6 +199,7 @@ function resumeGame() {
   showScreen(null);
   input.lock();
   state = 'playing';
+  input.active = true;
   audio.setPaused(false);
 }
 function restart() {
@@ -399,7 +402,7 @@ function update(dt) {
     const hp = m.head.position;
     const k = Math.min(1, dt * 1.6);
     hp.x += (cam.x - hp.x) * k * 0.35; hp.z += (cam.z - hp.z) * k * 0.35; hp.y += (cam.y - hp.y) * k * 0.3;
-    m.eyes.forEach((e) => { e.mat.uniforms.uOpen.value = Math.min(1.35, e.mat.uniforms.uOpen.value + dt * 0.3); e.mat.uniforms.uPupil.value = 2.4; });
+    m.eyes.forEach((e) => { e.mat.uniforms.uOpen.value = Math.min(1.35, e.mat.uniforms.uOpen.value + dt * 0.3); e.mat.uniforms.uPupil.value = Math.min(2.2, e.mat.uniforms.uPupil.value + dt * 0.5); });
     player.lookOverride.target.copy(m.eyes[0].mesh.getWorldPosition(new THREE.Vector3()));
     player.update(dt);
     post.u.uDeath.value = smoothstep(0.4, 3.2, W.deathT);
@@ -429,7 +432,7 @@ function update(dt) {
     objects.update(dt, time, lights);
     updateFlashlight(dt);
     // 주변광: 근처 등의 상태를 따른다
-    W.hemi.intensity = damp(W.hemi.intensity, lerp(0.05, 0.42, W.playerLight), 3, dt);
+    W.hemi.intensity = damp(W.hemi.intensity, lerp(0.015, 0.16, W.playerLight), 3, dt);
     if (state === 'title') W.playerLight = lights.levelAt(player.pos.x, player.pos.z);
     camera.updateMatrixWorld();
     audio.updateListener(camera);
@@ -446,7 +449,7 @@ function update(dt) {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = Math.min(0.05, (now - last) / 1000) * (window.__timeScale || 1);
   last = now;
   update(dt);
   input.endFrame();

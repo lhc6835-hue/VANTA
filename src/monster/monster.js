@@ -49,7 +49,9 @@ class Eye {
     this.mesh.updateWorldMatrix(true, false);
     const local = this.mesh.worldToLocal(worldTarget.clone()).normalize();
     // 시선이 너무 옆으로 가지 않게
-    local.z = Math.max(local.z, 0.35); local.normalize();
+    local.z = Math.max(local.z, 0.75); local.normalize();
+    // 동공은 눈 중앙 근처에 머문다 (멍하게 응시)
+    local.lerp(new THREE.Vector3(0, 0, 1), 0.6).normalize();
     this.saccT -= dt;
     if (this.saccT <= 0) {
       this.saccT = aware > 0.5 ? 0.25 + Math.random() * 0.9 : 0.5 + Math.random() * 2.2;
@@ -81,7 +83,7 @@ class Eye {
     const wide = lerp(0.85, 1.18, aware);
     this.open = damp(this.open, wide, 3, dt);
     u.uOpen.value = this.open * (1 - close);
-    u.uPupil.value = damp(u.uPupil.value, lerp(1.25, 0.8, env) * (aware > 0.6 ? 1.6 : 1) * (1 + 0.15 * noise1(t * 0.8 + this.seed)), 2, dt);
+    u.uPupil.value = damp(u.uPupil.value, (aware > 0.6 ? 1.25 : 1) * (1 + 0.06 * noise1(t * 0.5 + this.seed)), 1.5, dt);
     u.uEnv.value = env;
     u.uUpView.value.copy(upView);
     // 머리 표면 위에서 아주 느리게 미끄러짐
@@ -139,8 +141,8 @@ export class Monster {
       return p.addScaledVector(d, -r * 0.42);
     };
     this.eyes = [
-      new Eye(this.head, { pos: onSurface(-0.36, 0.16, 0.115), radius: 0.115, tilt: 0.24, yaw: -0.16, pitch: -0.05, seed: 3.1, lidUp: 0.46, lidDown: 0.34, lag: 9 }),
-      new Eye(this.head, { pos: onSurface(0.34, -0.02, 0.068), radius: 0.068, tilt: -0.14, yaw: 0.24, pitch: 0.09, seed: 7.7, lidUp: 0.38, lidDown: 0.26, lag: 4.5 }),
+      new Eye(this.head, { pos: onSurface(-0.36, 0.16, 0.115), radius: 0.115, tilt: 0.24, yaw: -0.08, pitch: -0.03, seed: 3.1, lidUp: 0.46, lidDown: 0.34, lag: 9 }),
+      new Eye(this.head, { pos: onSurface(0.34, -0.02, 0.068), radius: 0.068, tilt: -0.14, yaw: 0.12, pitch: 0.06, seed: 7.7, lidUp: 0.38, lidDown: 0.26, lag: 4.5 }),
     ];
 
     this.trail = [];
@@ -231,7 +233,7 @@ export class Monster {
     const nx = (p[1][0] + 0.5) * TILE - this.headPos.x, nz = (p[1][1] + 0.5) * TILE - this.headPos.y;
     const fwd = new THREE.Vector2(Math.sin(this.heading), Math.cos(this.heading));
     const len = Math.hypot(nx, nz);
-    if (len > 0.3 && (nx * fwd.x + nz * fwd.y) / len < -0.35 && this.reverseT < 0) {
+    if (len > 0.3 && (nx * fwd.x + nz * fwd.y) / len < -0.35 && this.reverseT < 0 && this.t > (this.noReverseUntil || 0)) {
       this.reverseT = 0; this.pendingTarget = [tx, tz];
       this.route = null;
       return true;
@@ -363,6 +365,7 @@ export class Monster {
       } else this.emerge = clamp((this.reverseT - T1) / (T2 - T1), 0, 1);
       if (this.reverseT >= T2) {
         this.reverseT = -1; this.reversed = false; this.emerge = 1;
+        this.noReverseUntil = this.t + 8;
         if (this.pendingTarget) { const pt = this.pendingTarget; this.pendingTarget = null; this.goTo(...pt); }
       }
     } else if (this.route) {

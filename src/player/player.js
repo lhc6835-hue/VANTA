@@ -5,7 +5,12 @@ import { clamp, damp, fbm1, lerp } from '../util/noise.js';
 
 class Spring {
   constructor(k = 120, c = 16) { this.k = k; this.c = c; this.x = 0; this.v = 0; }
-  update(target, dt) { const a = (target - this.x) * this.k - this.v * this.c; this.v += a * dt; this.x += this.v * dt; return this.x; }
+  update(target, dt) {
+    // 저프레임에서도 안정적이도록 잘게 나눠 적분
+    const n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n;
+    for (let i = 0; i < n; i++) { const a = (target - this.x) * this.k - this.v * this.c; this.v += a * h; this.x += this.v * h; }
+    return this.x;
+  }
   kick(v) { this.v += v; }
 }
 

@@ -85,43 +85,23 @@ export function eyeMaterial(seed) {
 
         vec3 L = normalize(uLook);
         float ang = acos(clamp(dot(n, L), -1.0, 1.0));
-        vec3 t1 = normalize(cross(L, vec3(0.0, 1.0, 0.001)));
-        vec3 t2 = cross(L, t1);
-        float a = atan(dot(n, t2), dot(n, t1));
-        float irisR = 0.40, pupR = 0.07 * uPupil;
-        float iris = 1.0 - smoothstep(irisR - 0.015, irisR + 0.01, ang);
-        float pupil = 1.0 - smoothstep(pupR - 0.01, pupR + 0.006, ang);
-
-        // 흰자: 탁한 우윳빛 + 핏줄
-        vec3 sclera = vec3(0.79, 0.77, 0.69);
-        float vn = 1.0 - abs(snoise(n*7.0 + uSeed));
-        float vn2 = 1.0 - abs(snoise(n*15.0 + uSeed*1.7));
-        float vein = smoothstep(0.94, 0.99, vn) + smoothstep(0.95, 0.995, vn2)*0.6;
-        vein *= smoothstep(0.35, 0.95, ang);
-        sclera = mix(sclera, vec3(0.62, 0.20, 0.15), clamp(vein, 0.0, 1.0)*0.55);
-        sclera *= 0.9 + 0.1*snoise(n*4.0 + uSeed);
-        sclera = mix(sclera, vec3(0.72, 0.64, 0.50), smoothstep(0.6, 1.2, ang)*0.4);
-
-        // 홍채: 백내장처럼 뿌옇고 방사형 줄무늬
-        float stri = 0.5 + 0.5*sin(a*38.0 + snoise(vec3(a*3.0, ang*20.0, uSeed))*3.0);
-        vec3 irisCol = mix(vec3(0.50, 0.52, 0.50), vec3(0.70, 0.71, 0.68), stri*0.6);
-        irisCol = mix(irisCol, vec3(0.80, 0.80, 0.77), smoothstep(0.1, 0.32, ang)*0.35);
-        irisCol *= 1.0 - 0.55*smoothstep(irisR - 0.09, irisR, ang);   // 테두리 어둡게
-        vec3 col = mix(sclera, irisCol, iris);
-        col = mix(col, vec3(0.008), pupil);
-
+        // 동공: 반사도 테두리도 없는 빈 구멍. 가장자리만 아주 약간 번진다
+        float pupR = 0.44 * uPupil;
+        float pupil = 1.0 - smoothstep(pupR - 0.16, pupR + 0.02, ang);
+        pupil = pupil*pupil*(3.0-2.0*pupil);
+        // 흰자: 탁한 단색. 눈꺼풀 쪽으로 갈수록 살짝 어둡다
+        vec3 sclera = vec3(0.70, 0.69, 0.64);
+        sclera *= mix(0.78, 1.0, smoothstep(0.9, 0.2, ang));
         vec3 V = normalize(-vViewPos);
         vec3 N = normalize(vViewNrm);
         vec3 U = normalize(uUpView);
         float wrap = dot(N, U)*0.5 + 0.5;
-        vec3 lit = col * (0.04 + uEnv * 0.95 * wrap) * lidAO;
-        lit += col * uGlow * (1.0 - pupil);
+        vec3 lit = sclera * (0.05 + uEnv * 0.75 * wrap) * lidAO;
+        lit += sclera * uGlow;
+        // 젖은 광택은 흰자에만, 아주 약하게
         vec3 H = normalize(U + V);
-        float spec = pow(max(dot(N, H), 0.0), 260.0) * (0.25 + uEnv * 3.0);
-        vec3 H2 = normalize(normalize(vec3(0.3, 0.6, 0.8)) + V);
-        spec += pow(max(dot(N, H2), 0.0), 400.0) * 0.5 * (0.3 + uEnv);
-        float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-        lit += vec3(spec + fres*0.02*(0.2+uEnv)) * lidAO;
+        lit += vec3(pow(max(dot(N, H), 0.0), 180.0) * (0.1 + uEnv*0.6)) * lidAO * (1.0 - pupil);
+        lit *= 1.0 - pupil;
         gl_FragColor = vec4(lit * mask, 1.0);
         #include <fog_fragment>
       }`,

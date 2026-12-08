@@ -4,9 +4,9 @@ import { WALL_H, LIGHT_COLOR } from '../config.js';
 import { hash1 } from '../util/rng.js';
 import { noise1, smoothstep, clamp } from '../util/noise.js';
 
-const BASE_INTENSITY = 5.2;
+const BASE_INTENSITY = 3.6;
 const RANGE = 11;
-const PANEL_GAIN = 4.0;
+const PANEL_GAIN = 3.0;
 
 export class LightSystem {
   constructor(scene, maze, level, quality) {

@@ -28,7 +28,9 @@ const FinalShader = {
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - c*ca).b;
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, vec3(l), uFear*0.4);
+      col = mix(col, vec3(l), 0.42 + uFear*0.35);
+      col *= mix(vec3(0.93, 0.98, 1.0), vec3(1.0, 0.98, 0.92), smoothstep(0.0, 0.5, l)); // 어두운 곳은 차갑게
+      col = pow(col, vec3(1.08));
       // 비네트 (공포·숨참에 따라 좁아짐)
       float vr = length(c*vec2(1.0, 0.82)) * (1.0 + uFear*0.45 + uExhaust*0.35 + uPulse*uFear*0.08);
       col *= mix(0.25, 1.0, smoothstep(0.85, 0.22, vr));

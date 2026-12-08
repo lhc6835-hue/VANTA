@@ -30,4 +30,4 @@ export const QUALITY = {
   high:   { pixelRatio: 1.5,  lights: 9, shadows: true,  shadowSize: 768, bloom: true, msaa: 4, texSize: 2048 },
 };
 
-export const LIGHT_COLOR = [1.0, 0.975, 0.86];
+export const LIGHT_COLOR = [0.93, 1.0, 0.9]; // 오래된 형광등의 탁한 초록빛

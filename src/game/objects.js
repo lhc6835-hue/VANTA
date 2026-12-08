@@ -178,7 +178,7 @@ export class Objects {
     g.add(fuse);
     const led = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.2, 0.3) }));
     led.position.set(0.12, 1.45, 0.02);
-    const glow = glowSprite(new THREE.Color(1, 0.55, 0.15), 0.32);
+    const glow = glowSprite(new THREE.Color(0.6, 0.33, 0.09), 0.14);
     glow.position.set(0.12, 1.45, 0.05);
     g.add(led, glow);
     const label = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.075), new THREE.MeshStandardMaterial({ map: labelTexture(['FUSE', '고압 주의']), roughness: 0.8 }));
@@ -192,7 +192,7 @@ export class Objects {
       action: () => {
         if (box.taken) return;
         box.taken = true; fuse.visible = false; this.carried++;
-        led.material.color.setRGB(3, 0.1, 0.05); glow.material.color.setRGB(1, 0.05, 0.02); glow.scale.setScalar(0.16);
+        led.material.color.setRGB(3, 0.1, 0.05); glow.material.color.setRGB(0.4, 0.02, 0.01); glow.scale.setScalar(0.07);
         this.hooks.onPickup?.(this.carried + this.inserted);
       },
     });
@@ -294,7 +294,7 @@ export class Objects {
       const fz = this.makeFuse(); fz.position.set(0, y, 0.07); fz.visible = false; pg.add(fz);
       const led = new THREE.Mesh(new THREE.SphereGeometry(0.009, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.08, 0.04) }));
       led.position.set(0.17, y, 0.02); pg.add(led);
-      const glow = glowSprite(new THREE.Color(1, 0.06, 0.03), 0.12); glow.position.set(0.17, y, 0.04); pg.add(glow);
+      const glow = glowSprite(new THREE.Color(0.5, 0.03, 0.015), 0.06); glow.position.set(0.17, y, 0.04); pg.add(glow);
       this.slots.push({ fuse: fz, led, glow });
     }
     this.group.add(pg);
@@ -304,7 +304,7 @@ export class Objects {
       action: () => {
         while (this.carried > 0 && this.inserted < 3) {
           const s = this.slots[this.inserted];
-          s.fuse.visible = true; s.led.material.color.setRGB(0.2, 4, 0.4); s.glow.material.color.setRGB(0.1, 1, 0.2);
+          s.fuse.visible = true; s.led.material.color.setRGB(0.2, 4, 0.4); s.glow.material.color.setRGB(0.05, 0.5, 0.1);
           this.inserted++; this.carried--;
         }
         this.hooks.onInsert?.(this.inserted);
@@ -351,8 +351,9 @@ export class Objects {
       e.timer += dt;
       if (e.timer > 0.8) e.open = Math.min(1, e.open + dt / 2.6);
       if (e.open >= 1) e.state = 'open';
-      this.cabLightMat.color.setRGB(5, 5.3, 5.8);
-      this.cabLight.intensity = 3.5;
+      const k = Math.min(1, e.open * 3);
+      this.cabLightMat.color.setRGB(0.1 + 3 * k, 0.1 + 3.1 * k, 0.1 + 3.3 * k);
+      this.cabLight.intensity = 2.2 * k;
     } else if (e.state === 'closing') {
       e.open = Math.max(0, e.open - dt / 2.2);
     }

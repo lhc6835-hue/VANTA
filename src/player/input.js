@@ -13,18 +13,24 @@ export class Input {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
     document.addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
+      if (!this.locked && !(this.fallback && this.active)) return;
       // 일부 브라우저의 포인터락 튐 방지
       if (Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return;
       this.mdx += e.movementX; this.mdy += e.movementY;
     });
-    document.addEventListener('mousedown', (e) => { if (this.locked) this.pressed.add('Mouse' + e.button); });
+    document.addEventListener('mousedown', (e) => { if (this.locked || (this.fallback && this.active)) this.pressed.add('Mouse' + e.button); });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.dom;
       this.onLockChange?.(this.locked);
     });
   }
-  lock() { try { const p = this.dom.requestPointerLock({ unadjustedMovement: true }); p?.catch?.(() => this.dom.requestPointerLock()); } catch { this.dom.requestPointerLock(); } }
+  lock() {
+    const fail = () => { this.fallback = true; };
+    try {
+      const p = this.dom.requestPointerLock({ unadjustedMovement: true });
+      p?.catch?.(() => { try { const q = this.dom.requestPointerLock(); q?.catch?.(fail); } catch { fail(); } });
+    } catch { fail(); }
+  }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
   down(...codes) { return codes.some((c) => this.keys.has(c)); }
   hit(...codes) { return codes.some((c) => this.pressed.has(c)); }

@@ -123,7 +123,7 @@ export function buildLevel(maze, tex, shared, rng) {
     const alongZ = maze.isFloor(x, z + 1) || maze.isFloor(x, z - 1);
     let rotY = alongX && !alongZ ? Math.PI / 2 : (!alongX && alongZ ? 0 : (rng() < 0.5 ? 0 : Math.PI / 2));
     const roll = rng();
-    const type = roll < 0.11 ? 'dead' : roll < 0.21 ? 'flicker' : roll < 0.27 ? 'dying' : 'ok';
+    const type = roll < 0.22 ? 'dead' : roll < 0.34 ? 'flicker' : roll < 0.42 ? 'dying' : 'ok';
     fixtures.push({ x: (x + 0.5) * TILE, z: (z + 0.5) * TILE, tx: x, tz: z, rotY, type, seed: rng() * 1000, level: 1, kill: 0, restart: 0 });
   }
 
