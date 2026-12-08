@@ -55,7 +55,7 @@ export class AudioEngine {
   // ----- 외부 에셋 (Kenney / OpenGameArt, CC0) -----
   async loadAssets() {
     this.buf = {};
-    const names = ['step_carpet_0', 'step_carpet_1', 'step_carpet_2', 'step_carpet_3', 'step_carpet_4',
+    const names = ['step_0', 'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6', 'step_7', 'step_8', 'step_9',
       'door_open_1', 'door_open_2', 'door_close_1', 'door_close_2', 'creak_1', 'creak_2', 'latch', 'click', 'clunk', 'bell',
       'slime_1', 'slime_2', 'boom', 'motor', 'power', 'zap', 'bgm_title', 'bgm_corridors', 'bgm_dread'];
     // 짧은 효과음 먼저, 큰 배경음은 나중에
@@ -260,11 +260,15 @@ export class AudioEngine {
 
   footstep(intensity, crouch) {
     if (!this.ready) return;
-    if (this.has('step_carpet_0')) {
-      this.play('step_carpet_' + ((Math.random() * 5) | 0), {
-        gain: (0.35 + intensity * 0.9) * rnd(0.8, 1.05) * (1 - crouch * 0.5),
-        rate: rnd(0.85, 1.05) * (1 - crouch * 0.12),
-        lp: 2200 + intensity * 5000 - crouch * 900, dest: this.sfx,
+    if (this.has('step_0')) {
+      // 같은 소리가 연달아 나오지 않게
+      let i; do i = (Math.random() * 10) | 0; while (i === this.lastStep);
+      this.lastStep = i;
+      // 카펫 위 신발: 고음을 걷어 둔하게, 음량은 작게
+      this.play('step_' + i, {
+        gain: (0.16 + intensity * 0.32) * rnd(0.85, 1.05) * (1 - crouch * 0.6),
+        rate: rnd(0.9, 1.0) * (1 - crouch * 0.08),
+        lp: 1500 + intensity * 2200 - crouch * 500, hp: 70, dest: this.sfx,
       });
       return;
     }
