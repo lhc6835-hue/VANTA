@@ -20,10 +20,21 @@ export class AudioEngine {
     comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = 0.003; comp.release.value = 0.2;
     this.master.connect(this.muffle).connect(comp).connect(ctx.destination);
     // 좁은 복도 잔향
-    this.reverb = ctx.createConvolver();
-    this.reverb.buffer = this.makeIR(1.6, 2.6);
     this.reverbSend = ctx.createGain(); this.reverbSend.gain.value = 0.32;
-    this.reverbSend.connect(this.reverb).connect(this.master);
+    if (this.mobile) {
+      // 모바일: 컨볼루션 대신 가벼운 피드백 딜레이 두 개
+      const out = ctx.createGain(); out.gain.value = 0.55; out.connect(this.master);
+      for (const [dt, fb] of [[0.037, 0.55], [0.083, 0.45]]) {
+        const d = ctx.createDelay(0.2); d.delayTime.value = dt;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
+        const g = ctx.createGain(); g.gain.value = fb;
+        this.reverbSend.connect(d); d.connect(lp).connect(g).connect(d); lp.connect(out);
+      }
+    } else {
+      this.reverb = ctx.createConvolver();
+      this.reverb.buffer = this.makeIR(1.6, 2.6);
+      this.reverbSend.connect(this.reverb).connect(this.master);
+    }
     this.sfx = ctx.createGain(); this.sfx.connect(this.master); this.sfx.connect(this.reverbSend);
 
     this.noiseBuf = this.makeNoise(3, 'white');
@@ -63,6 +74,14 @@ export class AudioEngine {
   }
 
   has(n) { return !!(this.buf && this.buf[n]); }
+
+  // 매 프레임 파라미터를 건드리면 (120Hz 폰에선 초당 수천 번) 오디오 스레드가 밀린다 → 20Hz로 제한
+  due(key, every = 0.05) {
+    const t = performance.now() / 1000;
+    this._due ??= {};
+    if (t - (this._due[key] ?? -1) < every) return false;
+    this._due[key] = t; return true;
+  }
 
   // 버퍼 재생 헬퍼
   play(n, { at, gain = 1, rate = 1, dest, offset = 0, dur, lp, hp, reverb = true } = {}) {
@@ -195,16 +214,18 @@ export class AudioEngine {
       const ng = c.createGain(); ng.gain.value = 0.25;
       const g = c.createGain(); g.gain.value = 0;
       const p = this.panner(0.8, 1.6);
-      osc.connect(lp).connect(g); nz.connect(bp).connect(ng).connect(g);
+      osc.connect(lp).connect(g);
+      if (!this.mobile) { nz.connect(bp).connect(ng).connect(g); nz.start(rnd(0, 1)); }
       g.connect(p).connect(this.master);
-      osc.start(); nz.start(rnd(0, 1));
+      osc.start();
       this.hums.push({ g, p });
     }
   }
 
   updateHums(slots) {
     if (!this.ready) return;
-    const n = Math.min(slots.length, this.mobile ? 3 : 6);
+    if (!this.due('hums')) return;
+    const n = Math.min(slots.length, this.mobile ? 2 : 6);
     this.ensureHums(n);
     const t = this.ctx.currentTime;
     slots.forEach((s, i) => {
@@ -212,21 +233,22 @@ export class AudioEngine {
       const h = this.hums[i];
       if (s.fixture) this.setPos(h.p, s.fixture.x, 2.4, s.fixture.z);
       const v = s.fixture ? s.fixture.level * s.fade : 0;
-      h.g.gain.setTargetAtTime(v * 0.05, t, 0.01);
+      h.g.gain.setTargetAtTime(v * 0.05, t, 0.03);
     });
   }
 
   updateListener(cam) {
-    if (!this.ready) return;
+    if (!this.ready || !this.due('listener')) return;
     const l = this.ctx.listener, t = this.ctx.currentTime;
     const p = cam.position;
     const f = { x: 0, y: 0, z: -1 }, u = { x: 0, y: 1, z: 0 };
     const e = cam.matrixWorld.elements;
     f.x = -e[8]; f.y = -e[9]; f.z = -e[10]; u.x = e[4]; u.y = e[5]; u.z = e[6];
     if (l.positionX) {
-      l.positionX.setTargetAtTime(p.x, t, 0.01); l.positionY.setTargetAtTime(p.y, t, 0.01); l.positionZ.setTargetAtTime(p.z, t, 0.01);
-      l.forwardX.setTargetAtTime(f.x, t, 0.01); l.forwardY.setTargetAtTime(f.y, t, 0.01); l.forwardZ.setTargetAtTime(f.z, t, 0.01);
-      l.upX.setTargetAtTime(u.x, t, 0.01); l.upY.setTargetAtTime(u.y, t, 0.01); l.upZ.setTargetAtTime(u.z, t, 0.01);
+      const k = 0.03;
+      l.positionX.setTargetAtTime(p.x, t, k); l.positionY.setTargetAtTime(p.y, t, k); l.positionZ.setTargetAtTime(p.z, t, k);
+      l.forwardX.setTargetAtTime(f.x, t, k); l.forwardY.setTargetAtTime(f.y, t, k); l.forwardZ.setTargetAtTime(f.z, t, k);
+      l.upX.setTargetAtTime(u.x, t, k); l.upY.setTargetAtTime(u.y, t, k); l.upZ.setTargetAtTime(u.z, t, k);
     } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
   }
 
@@ -276,6 +298,9 @@ export class AudioEngine {
 
   updateMonster(dt, pos, speed, occluded, state, dist) {
     if (!this.ready) return;
+    this.mAcc = (this.mAcc ?? 0) + dt;
+    if (!this.due('monster')) return;
+    dt = this.mAcc; this.mAcc = 0;
     const t = this.ctx.currentTime;
     this.setPos(this.mPan, pos.x, 1.3, pos.z);
     const moving = Math.min(1, speed / 2);
@@ -317,7 +342,7 @@ export class AudioEngine {
     this.fearG = c.createGain(); this.fearG.gain.value = 0; this.fearG.connect(this.master);
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.connect(this.fearG);
     this.fearLP = lp;
-    for (const f of [49, 51.8, 73.4, 77.9, 146.8 * 1.03]) {
+    for (const f of this.mobile ? [49, 51.8, 73.4] : [49, 51.8, 73.4, 77.9, 146.8 * 1.03]) {
       const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
       const g = c.createGain(); g.gain.value = 0.05; o.connect(g).connect(lp); o.start();
     }
@@ -326,7 +351,7 @@ export class AudioEngine {
   }
 
   updateFear(fear, exertion, now) {
-    if (!this.ready) return;
+    if (!this.ready || !this.due('fear')) return;
     const c = this.ctx, t = c.currentTime;
     this.fearG.gain.setTargetAtTime(Math.pow(fear, 1.6) * 0.6, t, 0.4);
     if (this.dread) this.dread.g.gain.setTargetAtTime(Math.pow(fear, 1.2) * DREAD_MAX, t, 0.8);

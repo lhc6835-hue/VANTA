@@ -471,8 +471,11 @@ function update(dt) {
 }
 
 let last = performance.now();
+// 모바일은 30fps로 묶는다: 120Hz 화면에서 CPU를 다 써버리면 오디오가 끊긴다
+const FRAME_MIN = TOUCH ? 1 / 30 - 0.004 : 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (FRAME_MIN && (now - last) / 1000 < FRAME_MIN) return;
   const dt = Math.min(0.05, (now - last) / 1000) * (window.__timeScale || 1);
   last = now;
   update(dt);
