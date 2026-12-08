@@ -1,0 +1,417 @@
+// 모든 소리는 Web Audio로 실시간 합성한다 (외부 에셋 없음)
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+export class AudioEngine {
+  constructor() { this.ctx = null; this.ready = false; this.lastBeat = -10; }
+
+  init() {
+    if (this.ctx) { this.ctx.resume(); return; }
+    const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    this.master = ctx.createGain(); this.master.gain.value = 0.9;
+    this.muffle = ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.25;
+    this.master.connect(this.muffle).connect(comp).connect(ctx.destination);
+    // 좁은 복도 잔향
+    this.reverb = ctx.createConvolver();
+    this.reverb.buffer = this.makeIR(1.6, 2.6);
+    this.reverbSend = ctx.createGain(); this.reverbSend.gain.value = 0.32;
+    this.reverbSend.connect(this.reverb).connect(this.master);
+    this.sfx = ctx.createGain(); this.sfx.connect(this.master); this.sfx.connect(this.reverbSend);
+
+    this.noiseBuf = this.makeNoise(3, 'white');
+    this.brownBuf = this.makeNoise(4, 'brown');
+    this.stepBufs = Array.from({ length: 8 }, () => this.makeStep());
+
+    this.startAmbience();
+    this.startMonsterVoice();
+    this.startFear();
+    this.hums = [];
+    this.ready = true;
+    this.nextBreath = 0; this.nextBeat = 0;
+  }
+
+  makeNoise(sec, kind) {
+    const sr = this.ctx.sampleRate, n = Math.floor(sec * sr);
+    const b = this.ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < n; i++) {
+      const w = Math.random() * 2 - 1;
+      if (kind === 'brown') { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w;
+    }
+    return b;
+  }
+
+  makeIR(sec, decay) {
+    const sr = this.ctx.sampleRate, n = Math.floor(sec * sr);
+    const b = this.ctx.createBuffer(2, n, sr);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c); let lp = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        // 초기 반사 몇 개 + 감쇠 꼬리 (고역이 먼저 죽는다)
+        lp += (Math.random() * 2 - 1 - lp) * (0.5 - 0.42 * Math.min(1, t / sec));
+        let v = lp * Math.pow(1 - t / sec, decay);
+        if (i === Math.floor(sr * (0.011 + c * 0.003)) || i === Math.floor(sr * 0.023) || i === Math.floor(sr * (0.037 + c * 0.004))) v += 0.5;
+        d[i] = v;
+      }
+    }
+    return b;
+  }
+
+  makeStep() {
+    const sr = this.ctx.sampleRate, n = Math.floor(0.28 * sr);
+    const b = this.ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
+    const f0 = rnd(65, 95), scuffT = rnd(0.04, 0.08);
+    let lp = 0, lp2 = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      const w = Math.random() * 2 - 1;
+      lp += (w - lp) * 0.22; lp2 += (lp - lp2) * 0.35; // 카펫이라 먹먹하게
+      const env = Math.exp(-t * 32) * (1 - Math.exp(-t * 700));
+      const thump = Math.sin(2 * Math.PI * (f0 - 40 * t) * t) * Math.exp(-t * 45) * 0.9;
+      const scuff = lp2 * Math.exp(-Math.pow((t - scuffT) * 35, 2)) * 0.55;
+      d[i] = lp2 * env * 1.3 + thump + scuff;
+    }
+    return b;
+  }
+
+  src(buf, loop = false) { const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = loop; if (loop) s.loopStart = 0; return s; }
+
+  panner(ref = 1.5, roll = 1.2) {
+    const p = this.ctx.createPanner();
+    p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = roll; p.maxDistance = 60;
+    return p;
+  }
+
+  setPos(p, x, y, z) {
+    const t = this.ctx.currentTime;
+    if (p.positionX) { p.positionX.setTargetAtTime(x, t, 0.02); p.positionY.setTargetAtTime(y, t, 0.02); p.positionZ.setTargetAtTime(z, t, 0.02); }
+    else p.setPosition(x, y, z);
+  }
+
+  startAmbience() {
+    const c = this.ctx;
+    const room = this.src(this.brownBuf, true);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260;
+    const g = c.createGain(); g.gain.value = 0.05;
+    room.connect(lp).connect(g).connect(this.master); room.start();
+    // 건물의 낮은 진동
+    const sub = c.createOscillator(); sub.frequency.value = 43;
+    const sg = c.createGain(); sg.gain.value = 0.012;
+    sub.connect(sg).connect(this.master); sub.start();
+    // 전체 형광등 웅웅거림 (비방향)
+    const hum = c.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 120;
+    const hl = c.createBiquadFilter(); hl.type = 'lowpass'; hl.frequency.value = 600;
+    this.globalHum = c.createGain(); this.globalHum.gain.value = 0.006;
+    hum.connect(hl).connect(this.globalHum).connect(this.master); hum.start();
+  }
+
+  // 조명 풀 슬롯별 위치 사운드
+  ensureHums(n) {
+    while (this.hums.length < n) {
+      const c = this.ctx;
+      const osc = c.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 120 + rnd(-0.6, 0.6);
+      const lp = c.createBiquadFilter(); lp.type = 'bandpass'; lp.frequency.value = rnd(380, 520); lp.Q.value = 1.2;
+      const nz = this.src(this.noiseBuf, true); nz.playbackRate.value = rnd(0.9, 1.1);
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = rnd(2800, 4200); bp.Q.value = 9;
+      const ng = c.createGain(); ng.gain.value = 0.25;
+      const g = c.createGain(); g.gain.value = 0;
+      const p = this.panner(0.8, 1.6);
+      osc.connect(lp).connect(g); nz.connect(bp).connect(ng).connect(g);
+      g.connect(p).connect(this.master);
+      osc.start(); nz.start(rnd(0, 1));
+      this.hums.push({ g, p });
+    }
+  }
+
+  updateHums(slots) {
+    if (!this.ready) return;
+    this.ensureHums(slots.length);
+    const t = this.ctx.currentTime;
+    slots.forEach((s, i) => {
+      const h = this.hums[i];
+      if (s.fixture) this.setPos(h.p, s.fixture.x, 2.4, s.fixture.z);
+      const v = s.fixture ? s.fixture.level * s.fade : 0;
+      h.g.gain.setTargetAtTime(v * 0.05, t, 0.01);
+    });
+  }
+
+  updateListener(cam) {
+    if (!this.ready) return;
+    const l = this.ctx.listener, t = this.ctx.currentTime;
+    const p = cam.position;
+    const f = { x: 0, y: 0, z: -1 }, u = { x: 0, y: 1, z: 0 };
+    const e = cam.matrixWorld.elements;
+    f.x = -e[8]; f.y = -e[9]; f.z = -e[10]; u.x = e[4]; u.y = e[5]; u.z = e[6];
+    if (l.positionX) {
+      l.positionX.setTargetAtTime(p.x, t, 0.01); l.positionY.setTargetAtTime(p.y, t, 0.01); l.positionZ.setTargetAtTime(p.z, t, 0.01);
+      l.forwardX.setTargetAtTime(f.x, t, 0.01); l.forwardY.setTargetAtTime(f.y, t, 0.01); l.forwardZ.setTargetAtTime(f.z, t, 0.01);
+      l.upX.setTargetAtTime(u.x, t, 0.01); l.upY.setTargetAtTime(u.y, t, 0.01); l.upZ.setTargetAtTime(u.z, t, 0.01);
+    } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
+  }
+
+  footstep(intensity, crouch) {
+    if (!this.ready) return;
+    const c = this.ctx;
+    const s = this.src(this.stepBufs[(Math.random() * this.stepBufs.length) | 0]);
+    s.playbackRate.value = rnd(0.88, 1.08) * (1 - crouch * 0.15);
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400 + intensity * 2600 - crouch * 600;
+    const g = c.createGain(); g.gain.value = (0.12 + intensity * 0.42) * rnd(0.85, 1.1);
+    s.connect(f).connect(g).connect(this.sfx); s.start();
+  }
+
+  // ----- 괴물 -----
+  startMonsterVoice() {
+    const c = this.ctx;
+    this.mPan = this.panner(2.2, 1.1);
+    this.mOcc = c.createBiquadFilter(); this.mOcc.type = 'lowpass'; this.mOcc.frequency.value = 3000;
+    this.mGain = c.createGain(); this.mGain.gain.value = 0;
+    this.mGain.connect(this.mOcc).connect(this.mPan).connect(this.master);
+    const send = c.createGain(); send.gain.value = 0.5; this.mPan.connect(send).connect(this.reverbSend);
+    // 저음 드론 (비트가 생기게 살짝 어긋난 주파수)
+    for (const [f, a, type] of [[34, 0.5, 'sine'], [36.7, 0.45, 'sine'], [69, 0.12, 'triangle'], [103, 0.05, 'sawtooth']]) {
+      const o = c.createOscillator(); o.type = type; o.frequency.value = f;
+      const g = c.createGain(); g.gain.value = a;
+      o.connect(g).connect(this.mGain); o.start();
+    }
+    // 젖은 천을 끄는 듯한 출렁임
+    const nz = this.src(this.brownBuf, true);
+    this.mSlosh = c.createBiquadFilter(); this.mSlosh.type = 'bandpass'; this.mSlosh.frequency.value = 240; this.mSlosh.Q.value = 2.2;
+    this.mSloshG = c.createGain(); this.mSloshG.gain.value = 0.5;
+    nz.connect(this.mSlosh).connect(this.mSloshG).connect(this.mGain); nz.start();
+    const nz2 = this.src(this.noiseBuf, true);
+    this.mWet = c.createBiquadFilter(); this.mWet.type = 'bandpass'; this.mWet.frequency.value = 900; this.mWet.Q.value = 6;
+    this.mWetG = c.createGain(); this.mWetG.gain.value = 0;
+    nz2.connect(this.mWet).connect(this.mWetG).connect(this.mGain); nz2.start();
+    this.gurgleT = 3;
+  }
+
+  updateMonster(dt, pos, speed, occluded, state, dist) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    this.setPos(this.mPan, pos.x, 1.3, pos.z);
+    const moving = Math.min(1, speed / 2);
+    const base = state === 'dormant' ? 0.25 : 0.55 + moving * 0.45 + (state === 'hunt' ? 0.35 : 0);
+    this.mGain.gain.setTargetAtTime(base * 0.55, t, 0.3);
+    this.mOcc.frequency.setTargetAtTime(occluded ? 380 : 4200, t, 0.15);
+    this.mSlosh.frequency.setTargetAtTime(160 + Math.random() * 260 * (0.3 + moving), t, 0.08);
+    this.mSloshG.gain.setTargetAtTime(0.25 + moving * 0.9 * (0.6 + 0.4 * Math.random()), t, 0.05);
+    this.mWet.frequency.setTargetAtTime(500 + Math.random() * 1400, t, 0.03);
+    this.mWetG.gain.setTargetAtTime(Math.random() < 0.08 * (0.3 + moving) ? 0.35 : 0, t, 0.02);
+    this.gurgleT -= dt;
+    if (this.gurgleT <= 0) {
+      this.gurgleT = state === 'hunt' ? rnd(1.5, 3.5) : rnd(4, 10);
+      this.gurgle(state === 'hunt' ? 1 : 0.6);
+    }
+  }
+
+  gurgle(amt) {
+    const c = this.ctx, t = c.currentTime;
+    const s = this.src(this.noiseBuf); s.playbackRate.value = rnd(0.5, 0.8);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 7;
+    bp.frequency.setValueAtTime(rnd(500, 750), t); bp.frequency.exponentialRampToValueAtTime(rnd(90, 140), t + 1.4);
+    const am = c.createGain(); am.gain.value = 0;
+    const lfo = c.createOscillator(); lfo.frequency.value = rnd(11, 19);
+    const lg = c.createGain(); lg.gain.value = 0.5; lfo.connect(lg).connect(am.gain);
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(2.2 * amt, t + 0.25); g.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+    s.connect(bp).connect(am).connect(g).connect(this.mGain);
+    s.start(t); s.stop(t + 1.7); lfo.start(t); lfo.stop(t + 1.7);
+  }
+
+  // ----- 공포 레이어 -----
+  startFear() {
+    const c = this.ctx;
+    this.fearG = c.createGain(); this.fearG.gain.value = 0; this.fearG.connect(this.master);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.connect(this.fearG);
+    this.fearLP = lp;
+    for (const f of [49, 51.8, 73.4, 77.9, 146.8 * 1.03]) {
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+      const g = c.createGain(); g.gain.value = 0.05; o.connect(g).connect(lp); o.start();
+    }
+    const tin = c.createOscillator(); tin.frequency.value = 3950;
+    this.tinG = c.createGain(); this.tinG.gain.value = 0; tin.connect(this.tinG).connect(this.master); tin.start();
+  }
+
+  updateFear(fear, exertion, now) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime;
+    this.fearG.gain.setTargetAtTime(Math.pow(fear, 1.6) * 0.9, t, 0.4);
+    this.fearLP.frequency.setTargetAtTime(300 + fear * 1600, t, 0.4);
+    this.tinG.gain.setTargetAtTime(fear > 0.82 ? (fear - 0.82) * 0.03 : 0, t, 0.3);
+    this.globalHum.gain.setTargetAtTime(0.006 * (1 - fear * 0.7), t, 0.5);
+    // 심장
+    const bpm = 62 + fear * 88 + exertion * 40;
+    if (t >= this.nextBeat) {
+      const amp = Math.max(0, fear - 0.15) * 1.1 + exertion * 0.25;
+      if (amp > 0.02) { this.thump(t, amp); this.thump(t + 0.24 * 60 / bpm, amp * 0.65); }
+      this.lastBeat = now;
+      this.nextBeat = t + 60 / bpm;
+    }
+    // 호흡
+    if (t >= this.nextBreath) {
+      const rate = 0.25 + exertion * 0.5 + fear * 0.25;
+      const dur = 1 / rate;
+      const vol = 0.015 + exertion * 0.22 + fear * 0.07;
+      this.breath(t, dur * 0.42, vol, true, fear);
+      this.breath(t + dur * 0.48, dur * 0.45, vol * 1.1, false, fear);
+      this.nextBreath = t + dur;
+    }
+  }
+
+  thump(t, amp) {
+    const c = this.ctx;
+    const o = c.createOscillator(); o.frequency.setValueAtTime(62, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.14);
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp * 0.9, t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.25);
+  }
+
+  breath(t, dur, vol, inhale, fear) {
+    const c = this.ctx;
+    const s = this.src(this.noiseBuf); s.playbackRate.value = rnd(0.9, 1.1);
+    const f1 = c.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = inhale ? rnd(1300, 1700) : rnd(650, 900); f1.Q.value = 0.9;
+    const f2 = c.createBiquadFilter(); f2.type = 'lowpass'; f2.frequency.value = inhale ? 4000 : 2400;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + dur * (inhale ? 0.55 : 0.2));
+    if (fear > 0.5) { for (let k = 1; k < 5; k++) g.gain.setValueAtTime(vol * rnd(0.4, 1), t + dur * (0.2 + k * 0.12)); }
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    s.connect(f1).connect(f2).connect(g).connect(this.master);
+    s.start(t, rnd(0, 2)); s.stop(t + dur + 0.05);
+  }
+
+  // ----- 단발 효과음 -----
+  at(x, z, y = 1.5) { const p = this.panner(1.2, 1.3); this.setPos(p, x, y, z); p.connect(this.master); p.connect(this.reverbSend); return p; }
+
+  pop(x, z) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime, out = this.at(x, z, 2.4);
+    const s = this.src(this.noiseBuf);
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+    const g = c.createGain(); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    s.connect(hp).connect(g).connect(out); s.start(t, rnd(0, 2)); s.stop(t + 0.07);
+    const o = c.createOscillator(); o.type = 'square'; o.frequency.value = 120;
+    const og = c.createGain(); og.gain.setValueAtTime(0.08, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    o.connect(og).connect(out); o.start(t); o.stop(t + 0.13);
+  }
+
+  stinger() {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime;
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5, t + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + 4.5);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(3000, t); lp.frequency.exponentialRampToValueAtTime(200, t + 4);
+    g.connect(lp).connect(this.master); lp.connect(this.reverbSend);
+    for (const f of [55, 58.3, 82.4, 87.3, 116.5, 233 * 1.02, 1760 * 1.01, 1864]) {
+      const o = c.createOscillator(); o.type = f > 1000 ? 'sine' : 'sawtooth'; o.frequency.value = f;
+      o.frequency.linearRampToValueAtTime(f * 0.97, t + 4);
+      const og = c.createGain(); og.gain.value = f > 1000 ? 0.04 : 0.1;
+      o.connect(og).connect(g); o.start(t); o.stop(t + 4.6);
+    }
+    const s = this.src(this.noiseBuf);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(5000, t); bp.frequency.exponentialRampToValueAtTime(300, t + 1.2); bp.Q.value = 2;
+    const sg = c.createGain(); sg.gain.setValueAtTime(0.5, t); sg.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
+    s.connect(bp).connect(sg).connect(this.master); s.start(t); s.stop(t + 1.4);
+  }
+
+  reverse(x, z) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime, out = this.at(x, z, 1.0);
+    const s = this.src(this.brownBuf); const bp = c.createBiquadFilter(); bp.type = 'lowpass';
+    bp.frequency.setValueAtTime(120, t); bp.frequency.linearRampToValueAtTime(600, t + 0.8); bp.frequency.linearRampToValueAtTime(90, t + 1.7);
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(3, t + 0.6); g.gain.linearRampToValueAtTime(0, t + 1.8);
+    s.connect(bp).connect(g).connect(out); s.start(t); s.stop(t + 1.9);
+  }
+
+  door(x, z, open) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime, out = this.at(x, z, 1.2);
+    const o = c.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(rnd(95, 120), t);
+    for (let k = 1; k < 8; k++) o.frequency.linearRampToValueAtTime(rnd(80, 170), t + k * 0.08);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 5;
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18, t + 0.08); g.gain.linearRampToValueAtTime(0, t + 0.65);
+    o.connect(bp).connect(g).connect(out); o.start(t); o.stop(t + 0.7);
+    if (!open) {
+      const th = c.createOscillator(); th.frequency.setValueAtTime(90, t + 0.45); th.frequency.exponentialRampToValueAtTime(40, t + 0.6);
+      const tg = c.createGain(); tg.gain.setValueAtTime(0, t + 0.45); tg.gain.linearRampToValueAtTime(0.7, t + 0.46); tg.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+      th.connect(tg).connect(out); th.start(t + 0.45); th.stop(t + 0.75);
+    }
+  }
+
+  pickup() {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime;
+    for (const [f, a, d] of [[1240, 0.08, 0.5], [1873, 0.05, 0.35], [2950, 0.03, 0.2], [620, 0.05, 0.15]]) {
+      const o = c.createOscillator(); o.frequency.value = f * rnd(0.99, 1.01);
+      const g = c.createGain(); g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g).connect(this.sfx); o.start(t); o.stop(t + d);
+    }
+  }
+
+  clunk() {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    const g = c.createGain(); g.gain.setValueAtTime(0.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+    o.connect(g).connect(this.sfx); o.start(t); o.stop(t + 0.3);
+  }
+
+  powerUp(x, z) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime, out = this.at(x, z, 2);
+    const o = c.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(30, t); o.frequency.exponentialRampToValueAtTime(120, t + 3);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500;
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5, t + 2.5); g.gain.linearRampToValueAtTime(0.15, t + 6);
+    o.connect(lp).connect(g).connect(out); o.start(t); o.stop(t + 14);
+    // 멀리서 케이블 감기는 소리
+    const s = this.src(this.brownBuf, true); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 180; bp.Q.value = 3;
+    const sg = c.createGain(); sg.gain.setValueAtTime(0, t + 2); sg.gain.linearRampToValueAtTime(0.6, t + 4); sg.gain.setValueAtTime(0.6, t + 12); sg.gain.linearRampToValueAtTime(0, t + 13.5);
+    s.connect(bp).connect(sg).connect(out); s.start(t); s.stop(t + 14);
+  }
+
+  ding(x, z) {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime, out = this.at(x, z, 2.2);
+    [[1318.5 * 0.985, 0], [1046.5 * 1.012, 0.42]].forEach(([f, dt]) => {
+      for (const [m, a] of [[1, 0.25], [2.76, 0.05], [5.4, 0.02]]) {
+        const o = c.createOscillator(); o.frequency.value = f * m;
+        const g = c.createGain(); g.gain.setValueAtTime(a, t + dt); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 2.2);
+        o.connect(g).connect(out); o.start(t + dt); o.stop(t + dt + 2.3);
+      }
+    });
+    const s = this.src(this.brownBuf); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400;
+    const g = c.createGain(); g.gain.setValueAtTime(0, t + 1); g.gain.linearRampToValueAtTime(1.0, t + 1.5); g.gain.linearRampToValueAtTime(0, t + 3.8);
+    s.connect(lp).connect(g).connect(out); s.start(t + 1); s.stop(t + 4);
+  }
+
+  death() {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(22, t + 2.5);
+    const g = c.createGain(); g.gain.setValueAtTime(1.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 3);
+    o.connect(g).connect(this.master); o.start(t); o.stop(t + 3);
+    const s = this.src(this.brownBuf); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2000, t); lp.frequency.exponentialRampToValueAtTime(60, t + 2.5);
+    const sg = c.createGain(); sg.gain.setValueAtTime(3, t); sg.gain.exponentialRampToValueAtTime(0.001, t + 2.8);
+    s.connect(lp).connect(sg).connect(this.master); s.start(t); s.stop(t + 3);
+    this.muffle.frequency.setTargetAtTime(180, t + 0.3, 0.6);
+    this.master.gain.setTargetAtTime(0, t + 1.5, 0.8);
+  }
+
+  resetMix() {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    this.muffle.frequency.cancelScheduledValues(t); this.master.gain.cancelScheduledValues(t);
+    this.muffle.frequency.setTargetAtTime(20000, t, 0.1);
+    this.master.gain.setTargetAtTime(0.9, t, 0.3);
+  }
+
+  setPaused(p) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    this.muffle.frequency.setTargetAtTime(p ? 500 : 20000, t, 0.15);
+    this.master.gain.setTargetAtTime(p ? 0.35 : 0.9, t, 0.15);
+  }
+
+  fadeOut(sec) { if (this.ready) this.master.gain.setTargetAtTime(0, this.ctx.currentTime, sec / 3); }
+}

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VANTA — 빛을 먹는 것</title>
+<link rel="stylesheet" href="/src/ui/style.css" />
+</head>
+<body>
+<div id="app"></div>
+
+<div id="loading" class="screen show">
+  <div class="loading-inner">
+    <div class="logo small">VANTA</div>
+    <div id="loading-text">공간을 생성하는 중…</div>
+    <div class="bar"><div id="loading-bar"></div></div>
+  </div>
+</div>
+
+<div id="title" class="screen">
+  <div class="title-inner">
+    <div class="logo">VANTA</div>
+    <div class="subtitle">빛을 먹는 것</div>
+    <div class="menu">
+      <button id="btn-start" class="btn primary">들어가기</button>
+      <button id="btn-settings" class="btn">설정</button>
+    </div>
+    <div class="hint">헤드폰을 권장합니다 · 마우스로 시점 이동</div>
+  </div>
+  <div class="controls">
+    <span><b>WASD</b> 이동</span><span><b>Shift</b> 달리기</span><span><b>C</b> 웅크리기</span><span><b>F</b> 손전등</span><span><b>E</b> 상호작용</span><span><b>Esc</b> 일시정지</span>
+  </div>
+</div>
+
+<div id="pause" class="screen">
+  <div class="panel">
+    <div class="logo small">일시정지</div>
+    <button id="btn-resume" class="btn primary">계속하기</button>
+    <button id="btn-pause-settings" class="btn">설정</button>
+    <button id="btn-restart" class="btn">새로운 층에서 다시 시작</button>
+  </div>
+</div>
+
+<div id="settings" class="screen">
+  <div class="panel">
+    <div class="logo small">설정</div>
+    <label>그래픽 품질
+      <select id="set-quality"><option value="low">낮음</option><option value="medium">보통</option><option value="high">높음</option></select>
+    </label>
+    <label>마우스 감도 <span id="v-sens"></span><input id="set-sens" type="range" min="0.2" max="3" step="0.05" /></label>
+    <label>화면 흔들림 <span id="v-bob"></span><input id="set-bob" type="range" min="0" max="1.5" step="0.05" /></label>
+    <label>시야각 <span id="v-fov"></span><input id="set-fov" type="range" min="60" max="95" step="1" /></label>
+    <label>음량 <span id="v-vol"></span><input id="set-vol" type="range" min="0" max="1" step="0.05" /></label>
+    <div class="note">그래픽 품질은 적용 시 새로 불러옵니다.</div>
+    <button id="btn-settings-back" class="btn primary">돌아가기</button>
+  </div>
+</div>
+
+<div id="death" class="screen">
+  <div class="end-inner">
+    <div class="end-title">삼켜졌다</div>
+    <div id="death-stats" class="end-stats"></div>
+    <button id="btn-death-restart" class="btn primary">다시 들어가기</button>
+  </div>
+</div>
+
+<div id="win" class="screen">
+  <div class="end-inner">
+    <div class="end-title light">탈출</div>
+    <div id="win-stats" class="end-stats"></div>
+    <div class="end-note">문이 닫히기 직전, 복도 끝의 형광등이 하나씩 꺼지는 것을 보았다.</div>
+    <button id="btn-win-restart" class="btn primary">다시 들어가기</button>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="objective"><div id="obj-main"></div><div id="obj-sub"></div></div>
+  <div id="crosshair"></div>
+  <div id="prompt"></div>
+  <div id="message"></div>
+  <div id="stamina"><div></div></div>
+  <div id="battery"><span>손전등</span><div class="cells"><div id="battery-fill"></div></div></div>
+</div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
