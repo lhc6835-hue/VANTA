@@ -314,7 +314,7 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     this.setPos(this.mPan, pos.x, 1.3, pos.z);
     const moving = Math.min(1, speed / 2);
-    const base = state === 'dormant' ? 0.25 : 0.55 + moving * 0.45 + (state === 'hunt' ? 0.35 : 0);
+    const base = state === 'dormant' ? 0.25 : 0.55 + moving * 0.45 + (state === 'hunt' || state === 'chase' ? 0.3 : 0);
     this.mGain.gain.setTargetAtTime(base * 0.8, t, 0.3);
     this.mOcc.frequency.setTargetAtTime(occluded ? 380 : 4200, t, 0.15);
     this.mSlosh.frequency.setTargetAtTime(160 + Math.random() * 260 * (0.3 + moving), t, 0.08);
@@ -328,8 +328,8 @@ export class AudioEngine {
     }
     this.gurgleT -= dt;
     if (this.gurgleT <= 0) {
-      this.gurgleT = state === 'hunt' ? rnd(1.5, 3.5) : rnd(4, 10);
-      this.gurgle(state === 'hunt' ? 1 : 0.6);
+      this.gurgleT = state === 'hunt' || state === 'chase' ? rnd(2, 4.5) : rnd(4, 10);
+      this.gurgle(state === 'hunt' || state === 'chase' ? 1 : 0.6);
     }
   }
 
@@ -430,6 +430,28 @@ export class AudioEngine {
     const o = c.createOscillator(); o.type = 'square'; o.frequency.value = 120;
     const og = c.createGain(); og.gain.setValueAtTime(0.08, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
     o.connect(og).connect(out); o.start(t); o.stop(t + 0.13);
+  }
+
+  // 출구 쪽에서 들리는 엘리베이터 기계음 (방향 단서)
+  beacon(x, z) {
+    this.stopBeacon();
+    if (!this.ready || !this.has('motor')) return;
+    const c = this.ctx;
+    const p = this.panner(2.5, 1.2); this.setPos(p, x, 2, z);
+    const s = this.src(this.buf.motor, true); s.playbackRate.value = 0.38;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
+    const g = c.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(0.55, c.currentTime, 1.5);
+    s.connect(lp).connect(g).connect(p); p.connect(this.master); p.connect(this.reverbSend);
+    s.start();
+    this.beaconNode = { s, g, p };
+  }
+
+  stopBeacon() {
+    const b = this.beaconNode; if (!b) return;
+    this.beaconNode = null;
+    const t = this.ctx.currentTime;
+    b.g.gain.setTargetAtTime(0, t, 0.3); b.s.stop(t + 1.5);
+    setTimeout(() => { try { b.p.disconnect(); } catch {} }, 2000);
   }
 
   stinger() {
@@ -545,6 +567,7 @@ export class AudioEngine {
 
   death() {
     if (!this.ready) return;
+    this.stopBeacon();
     this.play('boom', { gain: 1.6, rate: 0.7, reverb: true });
     this.play('slime_2', { gain: 3, rate: 0.35 });
     this.setBgm(null);

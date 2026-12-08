@@ -70,7 +70,7 @@ export class LightSystem {
     const head = monsterPts && monsterPts.length ? [monsterPts[monsterPts.length - 1]] : null;
     const d = head ? LightSystem.minDist(f, head) : 99;
     const near = 1 - smoothstep(2.0, 5.0, d);
-    if (d < 1.8) { f.kill = 1; f.restart = 2.2 + hash1(s) * 2.5; }
+    if (d < 1.8) { f.kill = 1; f.restart = 2.2 + hash1(s) * 2.5; if (this.permanentKill) f.type = 'dead'; }
     if (f.kill > 0) {
       if (d < 1.8) { v = 0; }
       else {

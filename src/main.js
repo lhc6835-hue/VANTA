@@ -61,19 +61,27 @@ function disposeWorld() {
   W.post.composer.dispose();
 }
 
-function buildWorld(seed) {
+// 층이 깊어질수록 미로가 커지고 괴물이 빨라진다
+const floorSize = (f) => Math.min(MAZE_SIZE, 17 + 4 * f);
+const floorLabel = (f) => 'B' + f;
+const run = { floor: 1, start: 0 };
+const BEST_KEY = 'vanta.bestFloor';
+const getBest = () => +(localStorage.getItem(BEST_KEY) || 0);
+
+function buildWorld(seed, floor = 1) {
   disposeWorld();
   const rng = mulberry32(seed ^ 0x9e3779b9);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
   scene.fog = new THREE.FogExp2(new THREE.Color(0.03, 0.03, 0.025), 0.05);
-  const maze = new Maze(MAZE_SIZE, seed);
+  const maze = new Maze(floorSize(floor), seed);
   const shared = createShared(maze);
   const level = buildLevel(maze, tex, shared, rng);
   scene.add(level.group);
   const hemi = new THREE.HemisphereLight(new THREE.Color(0.85, 0.86, 0.8), new THREE.Color(0.2, 0.19, 0.15), 0.1);
   scene.add(hemi);
   const lights = new LightSystem(scene, maze, level, Q);
+  lights.permanentKill = true; // 괴물이 지나간 자리는 영영 어둡다
 
   scene.add(camera);
   // 손전등: 카메라보다 살짝 늦게 따라오는 손
@@ -110,16 +118,21 @@ function buildWorld(seed) {
     },
     onElevatorOpen: () => { const e = W.objects.exit.group.position; audio.ding(e.x, e.z); hud.objective(); W.lights.invalidateNear(e.x, e.z, 12); },
     onSpot: () => audio.stinger(),
+    onWake: () => { audio.stinger(); hud.objective(); if (state === 'playing') hud.message(floor === 1 ? '뒤쪽 어딘가에서… 무언가가 깨어났다.' : '그것이 따라 내려왔다.', 3.5); },
     onReverse: () => audio.reverse(W.monster.headPos.x, W.monster.headPos.y),
   };
-  const objects = new Objects(scene, maze, tex, shared, level, hooks);
+  const objects = new Objects(scene, maze, tex, shared, level, hooks, { floorLabel: floorLabel(floor) });
   player.colliders = objects.colliders;
   const monster = new Monster(scene, maze, hooks);
+  // 걷기(1.85)보다 빠르고 전력 질주(4.15)보다 느리다
+  monster.chaseSpeed = Math.min(3.5, 2.35 + 0.13 * (floor - 1));
+  monster.surge = 0.45;
+  monster.dormantT = Math.max(3, 9 - 0.8 * (floor - 1));
   const post = new Post(renderer, scene, camera, Q);
   post.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
 
   W = {
-    seed, scene, maze, shared, level, hemi, lights, flash, flashRig, player, objects, monster, post,
+    seed, floor, scene, maze, shared, level, hemi, lights, flash, flashRig, player, objects, monster, post,
     flashOn: false, battery: 1, fear: 0, playerLight: 1, lightT: 0, wetT: 0, wetDecayT: 0,
     deathT: 0, winT: 0, startTime: 0, stats: { fuses: 0 }, raycaster: new THREE.Raycaster(), focus: null, msgT: 0,
   };
@@ -159,13 +172,9 @@ const hud = {
   show(v) { $('hud').classList.toggle('show', v); },
   message(html, dur = 3) { $('message').innerHTML = html; $('message').classList.add('show'); W.msgT = dur; },
   objective() {
-    const o = W.objects;
-    const e = o.exit;
-    let main, sub;
-    if (e.state === 'open') { main = '엘리베이터에 타라'; sub = '뒤돌아보지 마라'; }
-    else if (e.state === 'arriving' || e.state === 'opening') { main = '엘리베이터를 기다려라'; sub = '살아남아라'; }
-    else if (o.carried + o.inserted >= 3) { main = '엘리베이터 전원 패널'; sub = '퓨즈를 끼워라'; }
-    else { main = `퓨즈 ${o.carried + o.inserted} / 3`; sub = '엘리베이터 전원을 복구하라'; }
+    const awake = W.monster.state !== 'dormant';
+    const main = floorLabel(W.floor);
+    const sub = awake ? '멈추지 마라. 초록 화살표를 따라 엘리베이터로' : '초록 화살표를 따라 엘리베이터로';
     $('obj-main').textContent = main; $('obj-sub').textContent = sub;
   },
 };
@@ -179,11 +188,12 @@ function startGame() {
   audio.ctx.resume();
   audio.resetMix();
   audio.setBgm('corridors');
+  if (state === 'title') run.start = time;
   if (TOUCH) {
     input.fallback = true;
-    try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); } catch {}
+    if (!document.fullscreenElement) try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); } catch {}
     touch.show(true);
-  } else input.lock();
+  } else if (!document.pointerLockElement) input.lock();
   state = 'playing';
   input.active = true;
   showScreen(null);
@@ -193,8 +203,12 @@ function startGame() {
   W.player.frozen = false;
   if (!W.introDone) {
     W.introDone = true;
-    setTimeout(() => state === 'playing' && hud.message('…여긴 어디지.', 3), 1200);
-    setTimeout(() => state === 'playing' && hud.message('엘리베이터 전원이 나가 있다.<br>퓨즈 세 개를 찾아야 한다.', 4.5), 5200);
+    if (W.floor === 1) {
+      setTimeout(() => state === 'playing' && hud.message('…여긴 어디지.', 2.5), 800);
+      setTimeout(() => state === 'playing' && W.monster.state === 'dormant' && hud.message('바닥의 초록 화살표를 따라가면<br>엘리베이터가 있을 것이다.', 3.5), 3600);
+    } else {
+      hud.message(`${floorLabel(W.floor)}<br><span style="opacity:.6">더 깊이 내려왔다.</span>`, 3);
+    }
   }
 }
 
@@ -213,16 +227,23 @@ function resumeGame() {
   input.active = true;
   audio.setPaused(false);
 }
-function restart() {
+function loadFloor(floor, text) {
   showScreen('loading');
-  $('loading-text').textContent = '새로운 층을 생성하는 중…';
+  $('loading-text').textContent = text;
   hud.show(false);
   requestAnimationFrame(() => setTimeout(() => {
-    buildWorld((Math.random() * 1e9) | 0);
+    buildWorld((Math.random() * 1e9) | 0, floor);
     renderer.compile(W.scene, camera);
-    W.introDone = true;
     startGame();
   }, 30));
+}
+function restart() {
+  run.floor = 1; run.start = time;
+  loadFloor(1, '처음부터 다시…');
+}
+function nextFloor() {
+  run.floor++;
+  loadFloor(run.floor, `${floorLabel(run.floor)} 로 내려가는 중…`);
 }
 
 const wakeAudio = () => {
@@ -362,6 +383,9 @@ function updatePlaying(dt) {
   // 잡힘
   if (monster.bodyContact(player.pos.x, player.pos.z)) startDeath();
 
+  // 출구 기계음 (음원이 늦게 로드돼도 붙도록)
+  if (!audio.beaconNode && audio.has('motor')) { const g = objects.exit.group.position; audio.beacon(g.x, g.z); }
+
   // 탈출
   const e = objects.exit;
   if (e && e.state === 'open') {
@@ -397,7 +421,8 @@ function startDeath() {
 
 function startWin() {
   if (state !== 'playing') return;
-  audio.setBgm(null);
+  audio.stopBeacon();
+  { const e = W.objects.exit.group.position; audio.ding(e.x, e.z); }
   state = 'won'; W.winT = 0;
   W.player.frozen = true;
   W.objects.exit.state = 'closing';
@@ -431,20 +456,20 @@ function update(dt) {
     player.update(dt);
     post.u.uDeath.value = smoothstep(0.4, 3.2, W.deathT);
     if (W.deathT > 3.6 && !$('death').classList.contains('show')) {
-      $('death-stats').innerHTML = `버틴 시간 ${fmtTime(time - W.startTime)}<br>찾은 퓨즈 ${W.stats.fuses} / 3`;
+      const prev = getBest(), rec = W.floor > prev;
+      if (rec) localStorage.setItem(BEST_KEY, W.floor);
+      $('death-stats').innerHTML = `도달한 층 <b>${floorLabel(W.floor)}</b> · 버틴 시간 ${fmtTime(time - run.start)}<br>` +
+        (rec ? '새 최고 기록!' : `최고 기록 ${floorLabel(prev)}`);
       showScreen('death');
       input.unlock();
     }
   } else if (state === 'won') {
     W.winT += dt;
     player.update(dt);
-    post.u.uFadeColor.value.setRGB(0.95, 0.93, 0.85);
-    post.u.uFade.value = smoothstep(2.2, 4.5, W.winT);
-    if (W.winT > 4.8 && !$('win').classList.contains('show')) {
-      $('win-stats').innerHTML = `걸린 시간 ${fmtTime(time - W.startTime)}`;
-      showScreen('win');
-      input.unlock();
-    }
+    // 문이 닫히고, 어둠 속에서 아래로 내려간다
+    post.u.uFadeColor.value.setRGB(0, 0, 0);
+    post.u.uFade.value = smoothstep(1.4, 3.0, W.winT);
+    if (W.winT > 3.3 && !W.advancing) { W.advancing = true; nextFloor(); }
   }
 
   if (state !== 'paused') {
@@ -492,13 +517,14 @@ async function boot() {
   cookie = flashlightCookie();
   await step(45, '복도를 잇는 중…');
   const seed = params.get('seed') ? +params.get('seed') : (Math.random() * 1e9) | 0;
-  buildWorld(seed);
+  buildWorld(seed, 1);
   await step(75, '형광등을 켜는 중…');
   renderer.compile(W.scene, camera);
   W.post.render(0.016);
   await step(100, '');
   state = 'title';
   showScreen('title');
+  if (getBest()) $('best-floor').textContent = `최고 기록 ${floorLabel(getBest())}`;
   requestAnimationFrame(frame);
   if (DEBUG) window.__vanta = { get W() { return W; }, camera, renderer, startGame, setState: (s) => (state = s), get state() { return state; }, update, startDeath, THREE };
   if (DEBUG) window.__audio = audio;

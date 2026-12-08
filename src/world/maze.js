@@ -43,7 +43,8 @@ export class Maze {
     }
 
     // 2) 작은 방
-    const rooms = r.int(5, 7);
+    const area = (W * H) / (41 * 41);
+    const rooms = Math.max(1, Math.round(r.int(5, 7) * area));
     for (let i = 0; i < rooms; i++) {
       const rw = r.pick([3, 3, 5, 5, 7]), rh = r.pick([3, 3, 5]);
       const x0 = 1 + 2 * r.int(0, (W - 2 - rw) >> 1), z0 = 1 + 2 * r.int(0, (H - 2 - rh) >> 1);
@@ -51,7 +52,7 @@ export class Maze {
       for (let z = z0; z < z0 + rh; z++) for (let x = x0; x < x0 + rw; x++) { this.set(x, z, 0); this.kind[this.idx(x, z)] = 1; }
     }
     // 3) 기둥 홀 (백룸 느낌의 넓은 공간)
-    const halls = 2;
+    const halls = W >= 29 ? 2 : 1;
     for (let i = 0; i < halls; i++) {
       const s = r.pick([7, 9]);
       const x0 = 1 + 2 * r.int(1, (W - 4 - s) >> 1), z0 = 1 + 2 * r.int(1, (H - 4 - s) >> 1);
@@ -177,32 +178,35 @@ export class Maze {
       this.exit = { cell: [x, z], open: [ox, oz], elevator: [ex, ez], dir: [-ox, -oz] };
       break;
     }
-    if (!this.exit) { const [x, z] = deads[0]; const [[ox, oz]] = this.openDirs(x, z); this.exit = { cell: [x, z], open: [ox, oz], elevator: [x - ox, z - oz], dir: [-ox, -oz] }; }
+    if (!this.exit) {
+      // 막다른 길이 없으면: 스폰에서 먼 복도 칸 중 벽 너머가 비어있는 곳에 엘리베이터를 붙인다
+      const cells = floors.slice().sort((a, b) => dS[this.idx(...b)] - dS[this.idx(...a)]);
+      outer: for (const [x, z] of cells) for (const [dx, dz] of DIRS) {
+        const ex = x + dx, ez = z + dz;
+        if (!this.inBounds(ex, ez) || this.isFloor(ex, ez)) continue;
+        if (DIRS.some(([ax, az]) => !(ex + ax === x && ez + az === z) && this.isFloor(ex + ax, ez + az))) continue;
+        this.exit = { cell: [x, z], open: [-dx, -dz], elevator: [ex, ez], dir: [dx, dz] };
+        break outer;
+      }
+    }
     deads = deads.filter(([x, z]) => !(x === this.exit.cell[0] && z === this.exit.cell[1]));
 
-    // 퓨즈: 서로 멀리 떨어진 막다른 길 3곳 (최원점 탐욕)
-    const chosen = [];
-    const anchors = [this.spawn, this.exit.cell];
-    const anchorDists = anchors.map((a) => this.bfs(...a));
-    const cand = deads.filter(([x, z]) => dS[this.idx(x, z)] > 10);
-    for (let k = 0; k < 3 && cand.length; k++) {
-      let best = null, bestScore = -1;
-      for (const c of cand) {
-        const i = this.idx(...c);
-        let m = Infinity;
-        for (const d of anchorDists) m = Math.min(m, d[i] < 0 ? 999 : d[i]);
-        const score = m + r() * 4;
-        if (score > bestScore) { bestScore = score; best = c; }
-      }
-      chosen.push(best);
-      anchorDists.push(this.bfs(...best));
-      cand.splice(cand.indexOf(best), 1);
+    // 퓨즈는 없다: 층마다 출구까지 도망치는 구조
+    this.fuses = [];
+    const dE = this.bfs(...this.exit.cell);
+    this.exitDist = dE;
+    // 스폰을 출구에서 가장 먼 쪽 복도로 다시 잡는다
+    {
+      const corr = floors.filter(([x, z]) => dE[this.idx(x, z)] > 0);
+      const maxE = Math.max(...corr.map(([x, z]) => dE[this.idx(x, z)]));
+      const far = corr.filter(([x, z]) => dE[this.idx(x, z)] >= maxE * 0.85);
+      this.spawn = far[r.int(0, far.length - 1)];
+      const nd = this.bfs(...this.spawn);
+      for (let i = 0; i < dS.length; i++) dS[i] = nd[i];
     }
-    this.fuses = chosen.map(([x, z]) => { const [[ox, oz]] = this.openDirs(x, z); return { cell: [x, z], wall: [-ox, -oz] }; });
 
-    // 벽장 문: 남은 막다른 길 + 퓨즈 하나
-    const closetCells = r.shuffle(cand.slice()).slice(0, 5);
-    if (chosen[1]) closetCells.push(chosen[1]);
+    // 벽장 문: 남은 막다른 길 일부 (숨을 곳 / 막다른 함정)
+    const closetCells = r.shuffle(deads.filter(([x, z]) => dS[this.idx(x, z)] > 4)).slice(0, Math.max(2, Math.round(5 * this.w / 41)));
     for (const [x, z] of closetCells) {
       const [[ox, oz]] = this.openDirs(x, z);
       const px = x + ox, pz = z + oz; // 통로 타일
@@ -210,9 +214,42 @@ export class Maze {
       this.doors.push({ cell: [x, z], from: [px, pz], dir: [-ox, -oz] });
     }
 
-    // 괴물 스폰: 플레이어와 먼 곳
-    const far = floors.filter(([x, z]) => dS[this.idx(x, z)] > 26 && this.openDirs(x, z).length >= 2);
-    this.monsterSpawn = far.length ? r.pick(far) : floors[floors.length - 1];
+    // 괴물 스폰: 플레이어 '뒤쪽' (출구에서 더 먼 쪽), 너무 가깝지 않게
+    const eS = dE[this.idx(...this.spawn)];
+    const all = [];
+    for (let z = 1; z < this.h - 1; z++) for (let x = 1; x < this.w - 1; x++) if (this.isFloor(x, z) && this.kind[this.idx(x, z)] === 0) all.push([x, z]);
+    const score = ([x, z]) => {
+      const ds = dS[this.idx(x, z)], de = dE[this.idx(x, z)];
+      const behind = de - eS;               // 클수록 출구 반대편
+      return -Math.abs(ds - 11) * 2 + Math.min(behind, ds) * 1.5 + r() * 3;
+    };
+    let cand = all.filter(([x, z]) => dS[this.idx(x, z)] >= 8 && dE[this.idx(x, z)] > eS);
+    if (!cand.length) {
+      // 뒤쪽이 없으면: 출구로 가는 최단 경로에서 떨어진 곳 중 가장 '뒤쪽'
+      const route = new Set((this.path(...this.spawn, ...this.exit.cell) || []).map(([x, z]) => x + ',' + z));
+      const near = ([x, z]) => DIRS.some(([dx, dz]) => route.has((x + dx) + ',' + (z + dz))) || route.has(x + ',' + z);
+      cand = all.filter((c) => dS[this.idx(...c)] >= 7 && !near(c));
+      cand.sort((a, b) => dE[this.idx(...b)] - dE[this.idx(...a)]);
+      if (cand.length) { this.monsterSpawn = cand[0]; cand = null; }
+      else cand = all.filter(([x, z]) => dS[this.idx(x, z)] >= 8);
+    }
+    if (cand) { cand.sort((a, b) => score(b) - score(a)); this.monsterSpawn = cand[0] || all[all.length - 1]; }
+
+    // 출구 안내 화살표: 갈림길·방 출입구마다 출구 쪽 다음 칸을 가리킨다
+    this.arrows = [];
+    for (const [x, z] of all.concat(floors.filter(([x, z]) => this.kind[this.idx(x, z)] !== 0))) {
+      const i = this.idx(x, z);
+      if (dE[i] <= 1) continue;
+      const open = this.openDirs(x, z);
+      const isRoom = this.kind[i] !== 0;
+      const junction = open.length >= 3 && !isRoom;
+      let next = null;
+      for (const [dx, dz] of open) if (dE[this.idx(x + dx, z + dz)] === dE[i] - 1) { next = [dx, dz]; break; }
+      if (!next) continue;
+      const roomExit = isRoom && this.kind[this.idx(x + next[0], z + next[1])] === 0;
+      const start = x === this.spawn[0] && z === this.spawn[1];
+      if (junction || roomExit || start) this.arrows.push({ cell: [x, z], dir: next });
+    }
     this.spawnDir = this.openDirs(...this.spawn)[0];
   }
 }

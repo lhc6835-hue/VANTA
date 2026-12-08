@@ -46,8 +46,9 @@ function labelTexture(lines, w = 256, h = 96, bg = '#d9d4c3', fg = '#2a2620') {
 }
 
 export class Objects {
-  constructor(scene, maze, tex, shared, level, hooks) {
+  constructor(scene, maze, tex, shared, level, hooks, opts = {}) {
     this.scene = scene; this.maze = maze; this.hooks = hooks;
+    this.floorLabel = opts.floorLabel;
     this.group = new THREE.Group(); scene.add(this.group);
     this.interactables = [];
     this.colliders = [];
@@ -68,6 +69,7 @@ export class Objects {
     for (const d of maze.doors) this.buildDoor(d);
     maze.fuses.forEach((f) => this.buildFuseBox(f));
     this.buildExit();
+    this.buildArrows();
   }
 
   buildEnv() {
@@ -261,6 +263,7 @@ export class Objects {
     ind.position.set(0, OH + FW + 0.15, 0.005);
     const indBox = meshFromBoxes([[[-0.15, OH + FW + 0.07, -0.01], [0.15, OH + FW + 0.23, 0.002]]], this.mats.dark, 2);
     g.add(indBox, ind);
+    this.indParts = [indBox, ind];
     this.drawIndicator('--', false);
     // 호출 버튼
     const plate = meshFromBoxes([[[OW + FW + 0.06, 1.02, 0], [OW + FW + 0.14, 1.22, 0.012]]], this.mats.metal, 4);
@@ -275,6 +278,16 @@ export class Objects {
     this.cabLight.position.copy(g.localToWorld(new THREE.Vector3(0, 2.2, (z0 + z1) / 2)));
     this.scene.add(this.cabLight);
 
+    this.elevatorTile = ex.elevator;
+    if (!this.maze.fuses.length) {
+      this.buildExitSign(g);
+      // 도주 모드: 엘리베이터는 처음부터 열려 있다
+      const e = this.exit; e.state = 'open'; e.open = 1; e.timer = 10;
+      this.drawIndicator(this.floorLabel || 'B1', true);
+      this.indParts.forEach((o) => (o.visible = false)); // 그 자리는 비상구 표지가 차지
+      this.btnMat.color.setRGB(3, 1.6, 0.3);
+      return;
+    }
     // 출구 퓨즈 패널 (옆벽)
     const side = [ex.dir[1], -ex.dir[0]];
     const useSide = this.maze.isWall(cx + side[0], cz + side[1]) ? side : [-side[0], -side[1]];
@@ -312,6 +325,45 @@ export class Objects {
       },
     });
     this.elevatorTile = ex.elevator;
+  }
+
+  // 엘리베이터 위 초록 비상구 표지 + 갈림길 바닥 화살표
+  buildExitSign(g) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+    const x = c.getContext('2d');
+    x.fillStyle = '#0a6b2a'; x.fillRect(0, 0, 256, 96);
+    x.fillStyle = '#e8ffe8'; x.font = 'bold 40px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('비상구  EXIT', 128, 50);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.23), new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(2.2, 2.2, 2.2), fog: false }));
+    m.position.set(0, WALL_H - 0.2, 0.06);
+    const box = meshFromBoxes([[[-0.33, WALL_H - 0.33, 0], [0.33, WALL_H - 0.07, 0.05]]], this.mats.dark, 2);
+    const glow = glowSprite(new THREE.Color(0.05, 0.5, 0.15), 1.6); glow.position.set(0, WALL_H - 0.2, 0.2);
+    g.add(box, m, glow);
+  }
+
+  buildArrows() {
+    const arrows = this.maze.arrows || [];
+    if (!arrows.length) return;
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d');
+    x.clearRect(0, 0, 128, 128);
+    x.fillStyle = '#fff';
+    x.beginPath(); // 위(-Y)를 가리키는 화살표
+    x.moveTo(64, 10); x.lineTo(108, 58); x.lineTo(80, 58); x.lineTo(80, 118); x.lineTo(48, 118); x.lineTo(48, 58); x.lineTo(20, 58); x.closePath(); x.fill();
+    const t = new THREE.CanvasTexture(c);
+    const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, color: new THREE.Color(0.08, 0.85, 0.28), depthWrite: false, fog: true });
+    const geo = new THREE.PlaneGeometry(0.62, 0.62); geo.rotateX(-Math.PI / 2);
+    const im = new THREE.InstancedMesh(geo, mat, arrows.length);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    arrows.forEach((a, i) => {
+      // 텍스처 위쪽(-Z 방향)이 a.dir 을 향하도록
+      q.setFromAxisAngle(up, Math.atan2(-a.dir[0], -a.dir[1]));
+      m4.compose(new THREE.Vector3((a.cell[0] + 0.5) * TILE, 0.012, (a.cell[1] + 0.5) * TILE), q, new THREE.Vector3(1, 1, 1));
+      im.setMatrixAt(i, m4);
+    });
+    im.frustumCulled = false;
+    this.group.add(im);
   }
 
   drawIndicator(text, lit) {
@@ -353,7 +405,7 @@ export class Objects {
       if (e.open >= 1) e.state = 'open';
       const k = Math.min(1, e.open * 3);
       this.cabLightMat.color.setRGB(0.1 + 3 * k, 0.1 + 3.1 * k, 0.1 + 3.3 * k);
-      this.cabLight.intensity = 2.2 * k;
+      this.cabLight.intensity = 7 * k;
     } else if (e.state === 'closing') {
       e.open = Math.max(0, e.open - dt / 2.2);
     }

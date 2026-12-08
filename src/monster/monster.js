@@ -175,8 +175,13 @@ export class Monster {
     const [sx, sz] = m.monsterSpawn;
     // 스폰 지점까지 이어지는 경로를 따라 미리 몸을 깔아둔다
     const d = m.bfs(sx, sz);
-    let best = null;
-    for (let i = 0; i < d.length; i++) if (d[i] >= 7 && d[i] <= 9) { best = i; break; }
+    // 꼬리는 플레이어에게서 먼 쪽으로 (머리가 플레이어를 향하도록)
+    const dP = m.spawn ? m.bfs(...m.spawn) : null;
+    let best = null, bestScore = -1e9;
+    for (let i = 0; i < d.length; i++) if (d[i] >= 7 && d[i] <= 9) {
+      const sc = dP ? dP[i] : 0;
+      if (sc > bestScore) { bestScore = sc; best = i; }
+    }
     const tail = best !== null ? [best % m.w, (best / m.w) | 0] : [sx, sz];
     const p = m.path(tail[0], tail[1], sx, sz) || [[sx, sz]];
     const route = this.makeRoute(p, new THREE.Vector2((p[0][0] + 0.5) * TILE, (p[0][1] + 0.5) * TILE));
@@ -253,7 +258,7 @@ export class Monster {
   }
 
   hear(x, z, radius) {
-    if (radius <= 0 || this.state === 'hunt' || this.state === 'dormant') return;
+    if (radius <= 0 || this.state === 'hunt' || this.state === 'dormant' || this.state === 'chase') return;
     const [hx, hz] = this.tileOf(this.headPos);
     const tx = Math.floor(x / TILE), tz = Math.floor(z / TILE);
     if (Math.hypot(x - this.headPos.x, z - this.headPos.y) > radius * 1.2) return;
@@ -309,9 +314,13 @@ export class Monster {
     const [ptx, ptz] = [Math.floor(player.pos.x / TILE), Math.floor(player.pos.z / TILE)];
     if (this.state === 'dormant') {
       this.dormantT -= dt;
-      if (this.dormantT <= 0) this.setState('wander');
+      if (this.dormantT <= 0) { this.setState(this.chaseSpeed ? 'chase' : 'wander'); this.hooks.onWake?.(); }
     }
-    if (canSee && this.awareness >= 1 && this.state !== 'hunt' && this.state !== 'dormant') {
+    if (this.state === 'chase') {
+      // 추격: 플레이어가 어디 있는지 늘 안다
+      if (canSee && this.spotCooldown <= 0) { this.hooks.onSpot?.(); this.spotCooldown = 25; }
+      if (this.replanT <= 0 && this.reverseT < 0) { this.replanT = 0.5; this.goTo(ptx, ptz); }
+    } else if (canSee && this.awareness >= 1 && this.state !== 'hunt' && this.state !== 'dormant') {
       this.setState('hunt');
       if (this.spotCooldown <= 0) { this.hooks.onSpot?.(); this.spotCooldown = 20; }
     }
@@ -346,9 +355,9 @@ export class Monster {
     }
 
     // ---------- 이동 ----------
-    const targetSpeed = this.state === 'dormant' ? 0 : MONSTER.speed[this.state] ?? 1;
-    this.speed = damp(this.speed, targetSpeed, this.state === 'hunt' ? 1.4 : 2.5, dt);
-    this.agit = damp(this.agit, this.state === 'hunt' ? 1 : this.state === 'investigate' ? 0.4 : 0, 2, dt);
+    const targetSpeed = this.state === 'dormant' ? 0 : this.state === 'chase' ? this.chaseSpeed + (canSee ? this.surge ?? 0.45 : 0) : MONSTER.speed[this.state] ?? 1;
+    this.speed = damp(this.speed, targetSpeed, this.state === 'hunt' || this.state === 'chase' ? 1.4 : 2.5, dt);
+    this.agit = damp(this.agit, this.state === 'hunt' ? 1 : this.state === 'chase' ? 0.8 : this.state === 'investigate' ? 0.4 : 0, 2, dt);
 
     if (this.reverseT >= 0) {
       this.reverseT += dt;
