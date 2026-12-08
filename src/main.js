@@ -11,6 +11,7 @@ import { Monster } from './monster/monster.js';
 import { Objects } from './game/objects.js';
 import { AudioEngine } from './audio/audio.js';
 import { Post } from './fx/post.js';
+import { Jumpscare, JS } from './fx/jumpscare.js';
 import { mulberry32 } from './util/rng.js';
 import { TouchControls, isTouch } from './ui/touch.js';
 import { clamp, damp, lerp, smoothstep, noise1 } from './util/noise.js';
@@ -47,6 +48,7 @@ audio.volume = settings.volume;
 const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.04, 90);
 
 let tex = null, W = null, cookie = null;
+const scare = new Jumpscare();
 let state = 'loading';
 let time = 0;
 
@@ -184,6 +186,7 @@ const screens = ['loading', 'title', 'pause', 'settings', 'death', 'win'];
 function showScreen(name) { for (const s of screens) $(s).classList.toggle('show', s === name); }
 
 function startGame() {
+  scare.stop();
   audio.init();
   audio.ctx.resume();
   audio.resetMix();
@@ -301,6 +304,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   W?.post.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
+  scare.setAspect(innerWidth / innerHeight);
 });
 
 const fmtTime = (s) => `${Math.floor(s / 60)}분 ${String(Math.floor(s % 60)).padStart(2, '0')}초`;
@@ -411,9 +415,9 @@ function startDeath() {
   if (state !== 'playing') return;
   state = 'dying'; W.deathT = 0;
   W.player.frozen = true;
-  W.player.lookOverride = { target: W.monster.eyes[0].mesh.getWorldPosition(new THREE.Vector3()) };
-  W.monster.awareness = 1.2;
-  audio.death();
+  W.scareStage = 0;
+  scare.start(innerWidth / innerHeight);
+  audio.scareStart();
   hud.show(false);
   touch?.show(false);
   $('prompt').classList.remove('show');
@@ -444,18 +448,17 @@ function update(dt) {
   } else if (state === 'playing') {
     updatePlaying(dt);
   } else if (state === 'dying') {
+    // 점프스케어: 암전 → 눈이 천천히 떠짐 → 응시 → 덮침 → 사망 화면
     W.deathT += dt;
-    // 괴물이 덮쳐온다: 머리가 시야로 밀려 들어옴
-    const m = monster;
-    const cam = camera.position;
-    const hp = m.head.position;
-    const k = Math.min(1, dt * 1.6);
-    hp.x += (cam.x - hp.x) * k * 0.35; hp.z += (cam.z - hp.z) * k * 0.35; hp.y += (cam.y - hp.y) * k * 0.3;
-    m.eyes.forEach((e) => { e.mat.uniforms.uOpen.value = Math.min(1.35, e.mat.uniforms.uOpen.value + dt * 0.3); e.mat.uniforms.uPupil.value = Math.min(2.2, e.mat.uniforms.uPupil.value + dt * 0.5); });
-    player.lookOverride.target.copy(m.eyes[0].mesh.getWorldPosition(new THREE.Vector3()));
-    player.update(dt);
-    post.u.uDeath.value = smoothstep(0.4, 3.2, W.deathT);
-    if (W.deathT > 3.6 && !$('death').classList.contains('show')) {
+    scare.update(dt);
+    if (W.scareStage === 0 && W.deathT > JS.black + 0.1) { W.scareStage = 1; audio.scareOpen(); }
+    if (W.scareStage === 1 && W.deathT > JS.holdEnd) { W.scareStage = 2; audio.scareSilence(); }
+    if (W.scareStage === 2 && W.deathT > JS.hit) {
+      W.scareStage = 3; audio.scareHit();
+      $('scare-flash').classList.remove('go'); void $('scare-flash').offsetWidth; $('scare-flash').classList.add('go');
+      navigator.vibrate?.([60, 30, 200]);
+    }
+    if (W.deathT > JS.end && !$('death').classList.contains('show')) {
       const prev = getBest(), rec = W.floor > prev;
       if (rec) localStorage.setItem(BEST_KEY, W.floor);
       $('death-stats').innerHTML = `도달한 층 <b>${floorLabel(W.floor)}</b> · 버틴 시간 ${fmtTime(time - run.start)}<br>` +
@@ -505,7 +508,7 @@ function frame(now) {
   last = now;
   update(dt);
   input.endFrame();
-  if (W) W.post.render(dt);
+  if (W) { if (state === 'dying' && scare.active) scare.render(renderer); else W.post.render(dt); }
 }
 
 // ---------- 부팅 ----------

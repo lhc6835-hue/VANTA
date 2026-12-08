@@ -19,6 +19,7 @@ export class AudioEngine {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = 0.003; comp.release.value = 0.2;
     this.master.connect(this.muffle).connect(comp).connect(ctx.destination);
+    this.limiterIn = comp;
     // 좁은 복도 잔향
     this.reverbSend = ctx.createGain(); this.reverbSend.gain.value = 0.32;
     if (this.mobile) {
@@ -565,6 +566,106 @@ export class AudioEngine {
     s.connect(lp).connect(g).connect(out); s.start(t + 1); s.stop(t + 4);
   }
 
+  // ----- 점프스케어 -----
+  // 잡히는 순간: 세상 소리를 전부 끊고, 별도 버스로 공포음만 낸다
+  scareStart() {
+    if (!this.ready) return;
+    const c = this.ctx, t = c.currentTime;
+    this.stopBeacon();
+    this.setBgm(null);
+    if (this.dread) this.dread.g.gain.setTargetAtTime(0, t, 0.02);
+    this.master.gain.cancelScheduledValues(t);
+    this.master.gain.setValueAtTime(this.master.gain.value, t);
+    this.master.gain.linearRampToValueAtTime(0, t + 0.04);
+    // 마스터를 우회하는 버스 (리미터는 거친다)
+    if (!this.scareBus) {
+      this.scareBus = c.createGain();
+      this.scareBus.connect(this.limiterIn);
+    }
+    this.muffle.frequency.cancelScheduledValues(t); this.muffle.frequency.setValueAtTime(20000, t);
+    this.scareBus.gain.cancelScheduledValues(t);
+    this.scareBus.gain.setValueAtTime(this.volume, t);
+    this.scareNodes = [];
+    // 아주 낮은 웅웅거림 (서서히)
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.35, t + 2.5);
+    g.connect(this.scareBus);
+    for (const [f, type, a] of [[41, 'sine', 0.6], [43.3, 'sine', 0.5], [82, 'triangle', 0.25], [123.5, 'triangle', 0.12]]) {
+      const o = c.createOscillator(); o.type = type; o.frequency.value = f;
+      const og = c.createGain(); og.gain.value = a; o.connect(og).connect(g); o.start(t);
+      this.scareNodes.push(o);
+    }
+    // 이명: 응시하는 동안 서서히 커진다
+    const tin = c.createOscillator(); tin.frequency.value = 3700;
+    const tg = c.createGain(); tg.gain.setValueAtTime(0, t); tg.gain.linearRampToValueAtTime(0.0, t + 3.2); tg.gain.linearRampToValueAtTime(0.045, t + 6.3);
+    tin.connect(tg).connect(this.scareBus); tin.start(t);
+    this.scareNodes.push(tin);
+    this.scareDrone = g; this.scareTin = tg;
+  }
+
+  // 눈꺼풀이 떨어지는 젖은 소리
+  scareOpen() {
+    if (!this.ready || !this.scareBus) return;
+    this.play('slime_1', { dest: this.scareBus, gain: 0.5, rate: 0.32, lp: 700, dur: 2.2 });
+  }
+
+  // 동공이 번지는 순간: 모든 소리가 뚝 끊긴다
+  scareSilence() {
+    if (!this.ready || !this.scareBus) return;
+    const t = this.ctx.currentTime;
+    this.scareDrone.gain.cancelScheduledValues(t); this.scareDrone.gain.setTargetAtTime(0, t, 0.02);
+    this.scareTin.gain.cancelScheduledValues(t); this.scareTin.gain.setTargetAtTime(0, t, 0.02);
+  }
+
+  // 비명
+  scareHit() {
+    if (!this.ready || !this.scareBus) return;
+    const c = this.ctx, t = c.currentTime, out = this.scareBus;
+    this.scareDrone.gain.cancelScheduledValues(t); this.scareDrone.gain.setValueAtTime(0, t);
+    this.scareTin.gain.cancelScheduledValues(t); this.scareTin.gain.setValueAtTime(0, t);
+    // 찢어지는 비명: 어긋난 톱니파 + 빠른 떨림 + 왜곡
+    const shaper = c.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 4); }
+    shaper.curve = curve;
+    const sg = c.createGain(); sg.gain.setValueAtTime(0, t); sg.gain.linearRampToValueAtTime(0.5, t + 0.015); sg.gain.setTargetAtTime(0, t + 0.5, 0.25);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(2600, t); bp.frequency.exponentialRampToValueAtTime(700, t + 1.2);
+    shaper.connect(bp).connect(sg).connect(out);
+    const vib = c.createOscillator(); vib.frequency.value = 23;
+    const vg = c.createGain(); vg.gain.value = 40; vib.connect(vg);
+    for (const f of [310, 347, 466, 523, 699, 937]) {
+      const o = c.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f * 1.35, t); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + 1.4);
+      vg.connect(o.frequency);
+      const og = c.createGain(); og.gain.value = 0.22; o.connect(og).connect(shaper);
+      o.start(t); o.stop(t + 1.8);
+    }
+    vib.start(t); vib.stop(t + 1.8);
+    // 노이즈 파열
+    const n = this.src(this.noiseBuf); const nf = c.createBiquadFilter(); nf.type = 'lowpass';
+    nf.frequency.setValueAtTime(9000, t); nf.frequency.exponentialRampToValueAtTime(400, t + 0.8);
+    const ng = c.createGain(); ng.gain.setValueAtTime(0.9, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    n.connect(nf).connect(ng).connect(out); n.start(t); n.stop(t + 1);
+    // 저음 충격
+    const k = c.createOscillator(); k.frequency.setValueAtTime(95, t); k.frequency.exponentialRampToValueAtTime(28, t + 0.6);
+    const kg = c.createGain(); kg.gain.setValueAtTime(1.4, t); kg.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
+    k.connect(kg).connect(out); k.start(t); k.stop(t + 1.2);
+    this.play('boom', { dest: out, gain: 1.3, rate: 0.85 });
+    this.play('slime_2', { dest: out, gain: 1.6, rate: 0.6 });
+    // 그 뒤로는 침묵
+    out.gain.setTargetAtTime(0, t + 1.4, 0.4);
+    for (const o of this.scareNodes) o.stop(t + 3);
+    this.scareNodes = [];
+  }
+
+  scareEnd() {
+    if (!this.scareBus) return;
+    const t = this.ctx.currentTime;
+    this.scareBus.gain.cancelScheduledValues(t); this.scareBus.gain.setTargetAtTime(0, t, 0.05);
+    for (const o of this.scareNodes || []) try { o.stop(t + 0.2); } catch {}
+    this.scareNodes = [];
+  }
+
   death() {
     if (!this.ready) return;
     this.stopBeacon();
@@ -585,6 +686,7 @@ export class AudioEngine {
 
   resetMix() {
     if (!this.ready) return;
+    this.scareEnd();
     const t = this.ctx.currentTime;
     this.muffle.frequency.cancelScheduledValues(t); this.master.gain.cancelScheduledValues(t);
     this.muffle.frequency.setTargetAtTime(20000, t, 0.1);
