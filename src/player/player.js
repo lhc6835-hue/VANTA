@@ -104,13 +104,16 @@ export class Player {
       if (inp.down('KeyS', 'ArrowDown')) fz -= 1;
       if (inp.down('KeyA', 'ArrowLeft')) fx -= 1;
       if (inp.down('KeyD', 'ArrowRight')) fx += 1;
+      const am = Math.hypot(inp.axis.x, inp.axis.y);
+      if (am > 0.12) { fx = inp.axis.x; fz = inp.axis.y; }
     }
+    const analog = Math.min(1, Math.hypot(fx, fz));
     const wantCrouch = !this.frozen && inp.down('KeyC', 'ControlLeft');
     this.crouch = damp(this.crouch, wantCrouch ? 1 : 0, 9, dt);
     const moving = fx !== 0 || fz !== 0;
-    let sprint = !this.frozen && inp.down('ShiftLeft', 'ShiftRight') && fz > 0 && !wantCrouch && !this.exhausted && this.stamina > 0;
+    let sprint = !this.frozen && inp.down('ShiftLeft', 'ShiftRight') && fz > 0.2 && !wantCrouch && !this.exhausted && this.stamina > 0;
     const max = wantCrouch ? PLAYER.crouch : sprint ? PLAYER.sprint : PLAYER.walk;
-    const len = Math.hypot(fx, fz) || 1;
+    const len = (Math.hypot(fx, fz) || 1) / Math.max(analog, 0.35);
     // 뒤/옆걸음은 느리게
     const dirScale = fz < 0 ? 0.7 : fx !== 0 && fz === 0 ? 0.85 : 1;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);

@@ -4,6 +4,8 @@ export class Input {
     this.keys = new Set();
     this.pressed = new Set();
     this.mdx = 0; this.mdy = 0;
+    this.axis = { x: 0, y: 0 }; // 아날로그 이동 (모바일)
+    this.virt = new Set();      // 가상 버튼으로 눌린 키
     this.locked = false;
     addEventListener('keydown', (e) => {
       if (!this.keys.has(e.code)) this.pressed.add(e.code);
@@ -32,7 +34,7 @@ export class Input {
     } catch { fail(); }
   }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
-  down(...codes) { return codes.some((c) => this.keys.has(c)); }
+  down(...codes) { return codes.some((c) => this.keys.has(c) || this.virt.has(c)); }
   hit(...codes) { return codes.some((c) => this.pressed.has(c)); }
   endFrame() { this.pressed.clear(); this.mdx = 0; this.mdy = 0; }
 }

@@ -2,7 +2,10 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#000000" />
 <title>VANTA — 빛을 먹는 것</title>
 <meta name="claude:search" content="VANTA is a first-person browser horror game set in an endless maze of narrow, stained wallpaper corridors lit by flickering fluorescent tubes. The player searches for three fuses to power an elevator while a corridor-filling, light-absorbing black liquid creature with two mismatched pale eyes hunts by sound and sight. Dark, desaturated, liminal-space atmosphere similar to backrooms-style horror." />
 <link rel="stylesheet" href="/src/ui/style.css" />
@@ -26,9 +29,13 @@
       <button id="btn-start" class="btn primary">들어가기</button>
       <button id="btn-settings" class="btn">설정</button>
     </div>
-    <div class="hint">헤드폰을 권장합니다 · 마우스로 시점 이동</div>
+    <div class="hint desk-only">헤드폰을 권장합니다 · 마우스로 시점 이동</div>
+    <div class="hint touch-only">헤드폰을 권장합니다 · 가로 화면으로 플레이하세요</div>
   </div>
-  <div class="controls">
+  <div class="controls touch-only">
+    <span><b>왼쪽 화면</b> 이동</span><span><b>오른쪽 화면</b> 둘러보기</span><span><b>버튼</b> 달리기 · 웅크리기 · 손전등 · 사용</span>
+  </div>
+  <div class="controls desk-only">
     <span><b>WASD</b> 이동</span><span><b>Shift</b> 달리기</span><span><b>C</b> 웅크리기</span><span><b>F</b> 손전등</span><span><b>E</b> 상호작용</span><span><b>Esc</b> 일시정지</span>
   </div>
 </div>
@@ -73,6 +80,8 @@
     <button id="btn-win-restart" class="btn primary">다시 들어가기</button>
   </div>
 </div>
+
+<div id="rotate"><div>기기를 가로로 돌려주세요</div></div>
 
 <div id="hud">
   <div id="objective"><div id="obj-main"></div><div id="obj-sub"></div></div>

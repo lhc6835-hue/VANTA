@@ -5,6 +5,8 @@
 
 ![미리보기](docs/preview/far.png)
 
+**플레이:** https://vanta.celesta.workers.dev
+
 ## 실행
 
 ```bash
@@ -13,9 +15,14 @@ npm run dev      # 개발 서버
 npm run build    # dist/ 에 정적 빌드
 ```
 
+배포 (Cloudflare Workers): `CF_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... ./deploy/deploy.sh` — `dist/`를 Worker 스크립트 하나로 묶어 올립니다.
+
 URL 옵션: `?seed=123` 고정 맵, `?q=low|medium|high` 그래픽 품질, `?debug` 디버그 훅(`window.__vanta`).
 
 ## 조작
+
+모바일(터치)에서는 왼쪽 화면을 눌러 끌면 가상 조이스틱, 오른쪽 화면 드래그로 시점, 오른쪽 아래 버튼으로 달리기·웅크리기·손전등·사용, 오른쪽 위 버튼으로 일시정지합니다. 가로 화면 전용이며 기본 그래픽 품질은 '낮음'입니다.
+
 
 | 키 | 동작 |
 |---|---|

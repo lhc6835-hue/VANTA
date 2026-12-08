@@ -12,6 +12,7 @@ import { Objects } from './game/objects.js';
 import { AudioEngine } from './audio/audio.js';
 import { Post } from './fx/post.js';
 import { mulberry32 } from './util/rng.js';
+import { TouchControls, isTouch } from './ui/touch.js';
 import { clamp, damp, lerp, smoothstep, noise1 } from './util/noise.js';
 
 const $ = (id) => document.getElementById(id);
@@ -19,7 +20,9 @@ const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
 
 // ---------- 설정 ----------
-const defaults = { quality: 'medium', sensitivity: 1, bob: 1, fov: 74, volume: 0.9 };
+const TOUCH = isTouch();
+if (TOUCH) document.documentElement.classList.add('touch');
+const defaults = { quality: TOUCH ? 'low' : 'medium', sensitivity: 1, bob: 1, fov: 74, volume: 0.9 };
 const settings = { ...defaults, ...JSON.parse(localStorage.getItem('vanta-settings') || '{}') };
 if (params.get('q')) settings.quality = params.get('q');
 const saveSettings = () => localStorage.setItem('vanta-settings', JSON.stringify(settings));
@@ -37,6 +40,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 $('app').appendChild(renderer.domElement);
 
 const input = new Input(renderer.domElement);
+let touch = null;
 const audio = new AudioEngine();
 const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.04, 90);
 
@@ -173,7 +177,11 @@ function startGame() {
   audio.ctx.resume();
   audio.resetMix();
   audio.master.gain.value = settings.volume;
-  input.lock();
+  if (TOUCH) {
+    input.fallback = true;
+    try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); } catch {}
+    touch.show(true);
+  } else input.lock();
   state = 'playing';
   input.active = true;
   showScreen(null);
@@ -192,12 +200,13 @@ function pauseGame() {
   if (state !== 'playing') return;
   state = 'paused';
   input.active = false;
+  touch?.show(false);
   showScreen('pause');
   audio.setPaused(true);
 }
 function resumeGame() {
   showScreen(null);
-  input.lock();
+  if (TOUCH) touch.show(true); else input.lock();
   state = 'playing';
   input.active = true;
   audio.setPaused(false);
@@ -304,7 +313,9 @@ function updatePlaying(dt) {
   $('prompt').innerHTML = prompt || '';
   $('prompt').classList.toggle('show', !!prompt);
   $('crosshair').classList.toggle('active', !!prompt);
+  touch?.setUse(!!(it && prompt && prompt.startsWith('[E]')));
   if (it && input.hit('KeyE', 'Mouse0')) it.action();
+  if (TOUCH && prompt) $('prompt').innerHTML = prompt.replace('[E] ', '');
 
   // 소음 → 괴물
   if (player.noise > 0) monster.hear(player.pos.x, player.pos.z, player.noise);
@@ -370,6 +381,7 @@ function startDeath() {
   W.monster.awareness = 1.2;
   audio.death();
   hud.show(false);
+  touch?.show(false);
   $('prompt').classList.remove('show');
 }
 
@@ -379,6 +391,7 @@ function startWin() {
   W.player.frozen = true;
   W.objects.exit.state = 'closing';
   hud.show(false);
+  touch?.show(false);
   audio.fadeOut(4);
 }
 
@@ -458,6 +471,7 @@ function frame(now) {
 
 // ---------- 부팅 ----------
 async function boot() {
+  if (TOUCH) touch = new TouchControls(input, { onPause: () => pauseGame() });
   const step = (p, t) => new Promise((r) => { $('loading-bar').style.width = p + '%'; if (t) $('loading-text').textContent = t; setTimeout(r, 30); });
   await step(10, '벽지를 붙이는 중…');
   tex = bakeAll(renderer, Q.texSize);

@@ -63,3 +63,33 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #000; colo
 #battery.show { opacity: 1; }
 #battery .cells { width: 54px; height: 10px; border: 1px solid rgba(236,226,196,.5); padding: 1px; }
 #battery-fill { height: 100%; background: rgba(236,226,196,.75); }
+
+/* ---------- 모바일 ---------- */
+html, body { touch-action: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+.touch-only { display: none !important; }
+html.touch .touch-only { display: flex !important; }
+html.touch .hint.touch-only { display: block !important; }
+html.touch .desk-only { display: none !important; }
+#touch { position: fixed; inset: 0; z-index: 6; display: none; }
+#touch.show { display: block; }
+.t-zone { position: absolute; top: 0; bottom: 0; }
+.t-left { left: 0; width: 45%; }
+.t-right { right: 0; width: 55%; }
+.t-stick { position: absolute; left: 0; top: 0; width: 140px; height: 140px; border-radius: 50%; border: 1px solid rgba(236,226,196,.18); background: rgba(0,0,0,.18); opacity: 0; pointer-events: none; transition: opacity .15s; }
+.t-stick.on { opacity: 1; }
+.t-knob { position: absolute; left: 45px; top: 45px; width: 50px; height: 50px; border-radius: 50%; background: rgba(236,226,196,.25); border: 1px solid rgba(236,226,196,.4); }
+.t-btns { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, 76px); gap: 12px; }
+.t-btn { width: 76px; height: 76px; border-radius: 50%; border: 1px solid rgba(236,226,196,.28); background: rgba(8,7,5,.35); color: rgba(236,226,196,.75); font: inherit; font-size: 12px; letter-spacing: .05em; touch-action: none; }
+.t-btn.active { background: rgba(236,226,196,.22); color: #fff7dc; border-color: rgba(236,226,196,.7); }
+.t-use { opacity: .25; }
+.t-use.ready { opacity: 1; border-color: rgba(236,226,196,.85); box-shadow: 0 0 18px rgba(236,226,196,.25); }
+.t-pause { position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); width: 46px; height: 46px; font-size: 15px; }
+#rotate { position: fixed; inset: 0; z-index: 50; background: #000; display: none; align-items: center; justify-content: center; font-size: 15px; letter-spacing: .2em; color: #bdb497; }
+@media (orientation: portrait) { html.touch #rotate { display: flex; } }
+html.touch #battery { bottom: auto; top: 76px; right: 20px; }
+html.touch #stamina { bottom: 22px; }
+html.touch #objective { top: 16px; left: 18px; }
+html.touch .logo { font-size: clamp(44px, 10vw, 110px); }
+html.touch .menu { margin-top: 28px; }
+html.touch .controls { bottom: 14px; gap: 16px; font-size: 11px; }
+html.touch .panel { padding: 22px 30px; min-width: 300px; max-height: 92vh; overflow-y: auto; gap: 8px; }
