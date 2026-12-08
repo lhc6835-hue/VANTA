@@ -1,0 +1,13 @@
+VANTA 사운드 출처 (모두 CC0 1.0 퍼블릭 도메인)
+
+효과음 — Kenney (www.kenney.nl), CC0
+  Impact Sounds 1.0  : footstep_carpet_000~004, impactMetal_heavy_001, impactBell_heavy_000
+  RPG Audio          : doorOpen_1/2, doorClose_1/4, creak1/3, metalLatch, metalClick
+  Sci-fi Sounds      : slime_000/001, lowFrequency_explosion_000, spaceEngineLow_000, forceField_000, computerNoise_000
+
+배경음 — OpenGameArt.org, CC0
+  bgm_corridors.mp3 : "Narrow Corridors" by tinyworlds — https://opengameart.org/content/narrow-corridors
+  bgm_dread.mp3     : "Lost in a bad place (horror ambience loop)" by congusbongus — https://opengameart.org/content/lost-in-a-bad-place-horror-ambience-loop
+  bgm_title.mp3     : "Deep Humidity" by tinyworlds — https://opengameart.org/content/deep-humidity
+
+모든 파일은 mp3로 재인코딩했습니다.

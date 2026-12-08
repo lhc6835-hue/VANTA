@@ -42,6 +42,7 @@ $('app').appendChild(renderer.domElement);
 const input = new Input(renderer.domElement);
 let touch = null;
 const audio = new AudioEngine();
+audio.volume = settings.volume;
 const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.04, 90);
 
 let tex = null, W = null, cookie = null;
@@ -176,7 +177,7 @@ function startGame() {
   audio.init();
   audio.ctx.resume();
   audio.resetMix();
-  audio.master.gain.value = settings.volume;
+  audio.setBgm('corridors');
   if (TOUCH) {
     input.fallback = true;
     try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}); } catch {}
@@ -223,6 +224,13 @@ function restart() {
   }, 30));
 }
 
+const wakeAudio = () => {
+  if (state !== 'title') return;
+  audio.init(); audio.setBgm('title');
+};
+addEventListener('pointerdown', wakeAudio, { capture: true });
+addEventListener('keydown', wakeAudio, { capture: true });
+
 input.onLockChange = (locked) => {
   if (!locked && state === 'playing') pauseGame();
 };
@@ -250,7 +258,7 @@ for (const [id, key] of [['set-sens', 'sensitivity'], ['set-bob', 'bob'], ['set-
   $(id).addEventListener('input', (e) => {
     settings[key] = +e.target.value; updateSettingLabels(); saveSettings();
     if (key === 'fov') { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
-    if (key === 'volume' && audio.ready) audio.master.gain.value = settings.volume;
+    if (key === 'volume') { audio.volume = settings.volume; if (audio.ready) audio.master.gain.value = settings.volume; }
   });
 }
 $('btn-settings-back').onclick = () => {
@@ -287,7 +295,7 @@ function updateFlashlight(dt) {
   if (input.hit('KeyF') && state === 'playing') {
     W.flashOn = !W.flashOn;
     if (W.flashOn && W.battery <= 0.01) W.flashOn = false;
-    audio.ready && audio.clunk();
+    audio.ready && audio.toggle();
   }
   if (W.flashOn) W.battery = Math.max(0, W.battery - dt / 200);
   else W.battery = Math.min(1, W.battery + dt / 500);
@@ -387,6 +395,7 @@ function startDeath() {
 
 function startWin() {
   if (state !== 'playing') return;
+  audio.setBgm(null);
   state = 'won'; W.winT = 0;
   W.player.frozen = true;
   W.objects.exit.state = 'closing';
@@ -487,5 +496,6 @@ async function boot() {
   showScreen('title');
   requestAnimationFrame(frame);
   if (DEBUG) window.__vanta = { get W() { return W; }, camera, renderer, startGame, setState: (s) => (state = s), get state() { return state; }, update, startDeath, THREE };
+  if (DEBUG) window.__audio = audio;
 }
 boot();

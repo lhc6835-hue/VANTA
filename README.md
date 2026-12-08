@@ -61,3 +61,15 @@ src/
 ```
 
 외부 이미지·사운드 에셋 없이 모든 텍스처와 소리를 코드로 생성합니다.
+
+## 사운드 크레딧
+
+모든 음원은 CC0(퍼블릭 도메인)이며 자세한 목록은 `public/sfx/CREDITS.txt`에 있습니다.
+
+- **Kenney** (kenney.nl): Impact Sounds, RPG Audio, Sci-fi Sounds. 발소리, 문, 삐걱임, 걸쇠, 스위치, 쿵 소리, 벨, 점액음, 폭발음, 모터, 전원음, 스파크
+- **OpenGameArt.org**
+  - "Narrow Corridors" (tinyworlds): 인게임 배경음
+  - "Lost in a bad place" (congusbongus): 공포도에 따라 커지는 긴장 레이어
+  - "Deep Humidity" (tinyworlds): 타이틀 배경음
+
+음원 로드에 실패하면 기존 Web Audio 합성음으로 자동 대체됩니다.

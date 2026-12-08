@@ -2,12 +2,12 @@
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 export class AudioEngine {
-  constructor() { this.ctx = null; this.ready = false; this.lastBeat = -10; }
+  constructor() { this.ctx = null; this.ready = false; this.lastBeat = -10; this.volume = 0.9; }
 
   init() {
     if (this.ctx) { this.ctx.resume(); return; }
     const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-    this.master = ctx.createGain(); this.master.gain.value = 0.9;
+    this.master = ctx.createGain(); this.master.gain.value = this.volume;
     this.muffle = ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.25;
@@ -29,6 +29,71 @@ export class AudioEngine {
     this.hums = [];
     this.ready = true;
     this.nextBreath = 0; this.nextBeat = 0;
+    this.bgmBus = ctx.createGain(); this.bgmBus.gain.value = 1; this.bgmBus.connect(this.master);
+    this.bgm = {};
+    this.loadAssets();
+  }
+
+  // ----- 외부 에셋 (Kenney / OpenGameArt, CC0) -----
+  async loadAssets() {
+    this.buf = {};
+    const names = ['step_carpet_0', 'step_carpet_1', 'step_carpet_2', 'step_carpet_3', 'step_carpet_4',
+      'door_open_1', 'door_open_2', 'door_close_1', 'door_close_2', 'creak_1', 'creak_2', 'latch', 'click', 'clunk', 'bell',
+      'slime_1', 'slime_2', 'boom', 'motor', 'power', 'zap', 'bgm_title', 'bgm_corridors', 'bgm_dread'];
+    // 짧은 효과음 먼저, 큰 배경음은 나중에
+    await Promise.all(names.map(async (n) => {
+      try {
+        const r = await fetch(new URL(`sfx/${n}.mp3`, document.baseURI));
+        if (!r.ok) return;
+        this.buf[n] = await this.ctx.decodeAudioData(await r.arrayBuffer());
+        if (n.startsWith('bgm_') && this.wantBgm) this.setBgm(this.wantBgm, true);
+      } catch (e) { /* 실패하면 합성음으로 대체 */ }
+    }));
+  }
+
+  has(n) { return !!(this.buf && this.buf[n]); }
+
+  // 버퍼 재생 헬퍼
+  play(n, { at, gain = 1, rate = 1, dest, offset = 0, dur, lp, hp, reverb = true } = {}) {
+    if (!this.ready || !this.has(n)) return null;
+    const c = this.ctx, t = c.currentTime;
+    const s = c.createBufferSource(); s.buffer = this.buf[n]; s.playbackRate.value = rate;
+    let node = s;
+    if (lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; node.connect(f); node = f; }
+    if (hp) { const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp; node.connect(f); node = f; }
+    const g = c.createGain(); g.gain.value = gain; node.connect(g);
+    if (dur) { g.gain.setValueAtTime(gain, t + dur * 0.8); g.gain.linearRampToValueAtTime(0, t + dur); }
+    if (dest) g.connect(dest);
+    else if (at) g.connect(this.at(at[0], at[1], at[2] ?? 1.5));
+    else { g.connect(this.master); if (reverb) g.connect(this.reverbSend); }
+    s.start(t, offset, dur);
+    return s;
+  }
+
+  // 배경음: 'title' | 'corridors' | null. 교차 페이드
+  setBgm(name, force = false) {
+    if (!this.ready) return;
+    this.wantBgm = name;
+    if (this.curBgm === name && !force) return;
+    const c = this.ctx, t = c.currentTime;
+    for (const [k, b] of Object.entries(this.bgm)) {
+      if (k === name) continue;
+      b.g.gain.setTargetAtTime(0, t, 1.2); b.s.stop(t + 6); delete this.bgm[k];
+    }
+    this.curBgm = name;
+    if (!name || this.bgm[name] || !this.has('bgm_' + name)) return;
+    const s = c.createBufferSource(); s.buffer = this.buf['bgm_' + name]; s.loop = true;
+    const g = c.createGain(); g.gain.value = 0;
+    g.gain.setTargetAtTime(name === 'title' ? 0.55 : 0.32, t, 2.0);
+    s.connect(g).connect(this.bgmBus); s.start(t);
+    this.bgm[name] = { s, g };
+    // 공포 레이어: 괴물이 가까울수록 커진다
+    if (name === 'corridors' && !this.dread && this.has('bgm_dread')) {
+      const ds = c.createBufferSource(); ds.buffer = this.buf.bgm_dread; ds.loop = true;
+      const dg = c.createGain(); dg.gain.value = 0;
+      ds.connect(dg).connect(this.bgmBus); ds.start(t);
+      this.dread = { s: ds, g: dg };
+    }
   }
 
   makeNoise(sec, kind) {
@@ -153,6 +218,14 @@ export class AudioEngine {
 
   footstep(intensity, crouch) {
     if (!this.ready) return;
+    if (this.has('step_carpet_0')) {
+      this.play('step_carpet_' + ((Math.random() * 5) | 0), {
+        gain: (0.35 + intensity * 0.9) * rnd(0.8, 1.05) * (1 - crouch * 0.5),
+        rate: rnd(0.85, 1.05) * (1 - crouch * 0.12),
+        lp: 2200 + intensity * 5000 - crouch * 900, dest: this.sfx,
+      });
+      return;
+    }
     const c = this.ctx;
     const s = this.src(this.stepBufs[(Math.random() * this.stepBufs.length) | 0]);
     s.playbackRate.value = rnd(0.88, 1.08) * (1 - crouch * 0.15);
@@ -199,6 +272,11 @@ export class AudioEngine {
     this.mSloshG.gain.setTargetAtTime(0.25 + moving * 0.9 * (0.6 + 0.4 * Math.random()), t, 0.05);
     this.mWet.frequency.setTargetAtTime(500 + Math.random() * 1400, t, 0.03);
     this.mWetG.gain.setTargetAtTime(Math.random() < 0.08 * (0.3 + moving) ? 0.35 : 0, t, 0.02);
+    this.slimeT = (this.slimeT ?? 1) - dt * (0.3 + moving * 1.4);
+    if (this.slimeT <= 0 && this.has('slime_1')) {
+      this.slimeT = rnd(0.5, 1.3);
+      this.play(Math.random() < 0.7 ? 'slime_1' : 'slime_2', { dest: this.mGain, gain: rnd(3, 5.5), rate: rnd(0.45, 0.75), dur: rnd(0.4, 1.2), offset: Math.random() < 0.5 ? 0 : rnd(0, 0.3) });
+    }
     this.gurgleT -= dt;
     if (this.gurgleT <= 0) {
       this.gurgleT = state === 'hunt' ? rnd(1.5, 3.5) : rnd(4, 10);
@@ -236,7 +314,9 @@ export class AudioEngine {
   updateFear(fear, exertion, now) {
     if (!this.ready) return;
     const c = this.ctx, t = c.currentTime;
-    this.fearG.gain.setTargetAtTime(Math.pow(fear, 1.6) * 0.9, t, 0.4);
+    this.fearG.gain.setTargetAtTime(Math.pow(fear, 1.6) * 0.6, t, 0.4);
+    if (this.dread) this.dread.g.gain.setTargetAtTime(Math.pow(fear, 1.2) * 0.7, t, 0.8);
+    const corr = this.bgm.corridors; if (corr) corr.g.gain.setTargetAtTime(0.32 * (1 - fear * 0.6), t, 0.8);
     this.fearLP.frequency.setTargetAtTime(300 + fear * 1600, t, 0.4);
     this.tinG.gain.setTargetAtTime(fear > 0.82 ? (fear - 0.82) * 0.03 : 0, t, 0.3);
     this.globalHum.gain.setTargetAtTime(0.006 * (1 - fear * 0.7), t, 0.5);
@@ -285,6 +365,7 @@ export class AudioEngine {
 
   pop(x, z) {
     if (!this.ready) return;
+    this.play('zap', { at: [x, z, 2.4], gain: 0.5, offset: rnd(0, 4.5), dur: rnd(0.06, 0.18), hp: 1500 });
     const c = this.ctx, t = c.currentTime, out = this.at(x, z, 2.4);
     const s = this.src(this.noiseBuf);
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
@@ -315,6 +396,7 @@ export class AudioEngine {
 
   reverse(x, z) {
     if (!this.ready) return;
+    this.play('slime_2', { at: [x, z, 1.0], gain: 6, rate: 0.42 });
     const c = this.ctx, t = c.currentTime, out = this.at(x, z, 1.0);
     const s = this.src(this.brownBuf); const bp = c.createBiquadFilter(); bp.type = 'lowpass';
     bp.frequency.setValueAtTime(120, t); bp.frequency.linearRampToValueAtTime(600, t + 0.8); bp.frequency.linearRampToValueAtTime(90, t + 1.7);
@@ -324,6 +406,11 @@ export class AudioEngine {
 
   door(x, z, open) {
     if (!this.ready) return;
+    if (this.has('door_open_1')) {
+      if (open) { this.play(Math.random() < 0.5 ? 'door_open_1' : 'door_open_2', { at: [x, z, 1.2], gain: 1.4, rate: rnd(0.85, 0.95) }); this.play('creak_' + (1 + (Math.random() * 2 | 0)), { at: [x, z, 1.8], gain: 1.2, rate: rnd(0.7, 0.85) }); }
+      else this.play(Math.random() < 0.5 ? 'door_close_1' : 'door_close_2', { at: [x, z, 1.2], gain: 1.6, rate: rnd(0.85, 0.95) });
+      return;
+    }
     const c = this.ctx, t = c.currentTime, out = this.at(x, z, 1.2);
     const o = c.createOscillator(); o.type = 'sawtooth';
     o.frequency.setValueAtTime(rnd(95, 120), t);
@@ -340,6 +427,7 @@ export class AudioEngine {
 
   pickup() {
     if (!this.ready) return;
+    this.play('latch', { gain: 1.3, rate: 0.95, dest: this.sfx });
     const c = this.ctx, t = c.currentTime;
     for (const [f, a, d] of [[1240, 0.08, 0.5], [1873, 0.05, 0.35], [2950, 0.03, 0.2], [620, 0.05, 0.15]]) {
       const o = c.createOscillator(); o.frequency.value = f * rnd(0.99, 1.01);
@@ -348,8 +436,11 @@ export class AudioEngine {
     }
   }
 
+  toggle() { if (!this.play('click', { gain: 0.9, rate: rnd(0.95, 1.05), dest: this.sfx })) this.clunk(); }
+
   clunk() {
     if (!this.ready) return;
+    if (this.play('clunk', { gain: 1.2, rate: 0.85, dest: this.sfx })) { this.play('latch', { gain: 0.8, rate: 0.8, dest: this.sfx }); return; }
     const c = this.ctx, t = c.currentTime;
     const o = c.createOscillator(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
     const g = c.createGain(); g.gain.setValueAtTime(0.6, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
@@ -358,6 +449,11 @@ export class AudioEngine {
 
   powerUp(x, z) {
     if (!this.ready) return;
+    this.play('power', { gain: 1.0, rate: 0.6 });
+    if (this.has('motor')) {
+      const s = this.play('motor', { at: [x, z, 2], gain: 0.9, rate: 0.55 });
+      if (s) { s.loop = true; s.stop(this.ctx.currentTime + 13.5); }
+    }
     const c = this.ctx, t = c.currentTime, out = this.at(x, z, 2);
     const o = c.createOscillator(); o.type = 'sawtooth';
     o.frequency.setValueAtTime(30, t); o.frequency.exponentialRampToValueAtTime(120, t + 3);
@@ -372,6 +468,12 @@ export class AudioEngine {
 
   ding(x, z) {
     if (!this.ready) return;
+    if (this.has('bell')) {
+      this.play('bell', { at: [x, z, 2.2], gain: 2.2, rate: 0.93 });
+      setTimeout(() => this.play('bell', { at: [x, z, 2.2], gain: 1.8, rate: 0.78 }), 420);
+      this.play('motor', { at: [x, z, 1.2], gain: 0.5, rate: 0.4, offset: 1, dur: 2.8, lp: 600 });
+      return;
+    }
     const c = this.ctx, t = c.currentTime, out = this.at(x, z, 2.2);
     [[1318.5 * 0.985, 0], [1046.5 * 1.012, 0.42]].forEach(([f, dt]) => {
       for (const [m, a] of [[1, 0.25], [2.76, 0.05], [5.4, 0.02]]) {
@@ -387,6 +489,10 @@ export class AudioEngine {
 
   death() {
     if (!this.ready) return;
+    this.play('boom', { gain: 1.6, rate: 0.7, reverb: true });
+    this.play('slime_2', { gain: 3, rate: 0.35 });
+    this.setBgm(null);
+    if (this.dread) this.dread.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.3);
     const c = this.ctx, t = c.currentTime;
     const o = c.createOscillator(); o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(22, t + 2.5);
     const g = c.createGain(); g.gain.setValueAtTime(1.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 3);
@@ -403,14 +509,14 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     this.muffle.frequency.cancelScheduledValues(t); this.master.gain.cancelScheduledValues(t);
     this.muffle.frequency.setTargetAtTime(20000, t, 0.1);
-    this.master.gain.setTargetAtTime(0.9, t, 0.3);
+    this.master.gain.setTargetAtTime(this.volume, t, 0.3);
   }
 
   setPaused(p) {
     if (!this.ready) return;
     const t = this.ctx.currentTime;
     this.muffle.frequency.setTargetAtTime(p ? 500 : 20000, t, 0.15);
-    this.master.gain.setTargetAtTime(p ? 0.35 : 0.9, t, 0.15);
+    this.master.gain.setTargetAtTime(this.volume * (p ? 0.4 : 1), t, 0.15);
   }
 
   fadeOut(sec) { if (this.ready) this.master.gain.setTargetAtTime(0, this.ctx.currentTime, sec / 3); }
