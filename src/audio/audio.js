@@ -61,7 +61,7 @@ export class AudioEngine {
       'slime_1', 'slime_2', 'boom', 'motor', 'power', 'zap', 'bgm_title', 'bgm_corridors', 'bgm_dread'];
     // 짧은 효과음 먼저, 큰 배경음은 나중에
     // 다운로드는 병렬, 디코딩은 하나씩 (한꺼번에 디코딩하면 모바일에서 소리가 끊긴다)
-    const order = ['bgm_title', ...names.filter((n) => !n.startsWith('bgm_')), 'bgm_corridors', 'bgm_dread'];
+    const order = ['bgm_title', 'scream', ...names.filter((n) => !n.startsWith('bgm_')), 'bgm_corridors', 'bgm_dread'];
     const files = order.map((n) => fetch(new URL(`sfx/${n}.mp3`, document.baseURI)).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
     for (let i = 0; i < order.length; i++) {
       const n = order[i];
@@ -622,7 +622,12 @@ export class AudioEngine {
     const c = this.ctx, t = c.currentTime, out = this.scareBus;
     this.scareDrone.gain.cancelScheduledValues(t); this.scareDrone.gain.setValueAtTime(0, t);
     this.scareTin.gain.cancelScheduledValues(t); this.scareTin.gain.setValueAtTime(0, t);
-    // 찢어지는 비명: 어긋난 톱니파 + 빠른 떨림 + 왜곡
+    const real = this.has('scream');
+    if (real) {
+      // 녹음된 비명 (앞 무음·끝 잡음은 잘라 둠)
+      this.play('scream', { dest: out, gain: 1.0 });
+    } else {
+    // (음원이 없을 때) 찢어지는 비명: 어긋난 톱니파 + 빠른 떨림 + 왜곡
     const shaper = c.createWaveShaper();
     const curve = new Float32Array(1024);
     for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 4); }
@@ -646,14 +651,15 @@ export class AudioEngine {
     nf.frequency.setValueAtTime(9000, t); nf.frequency.exponentialRampToValueAtTime(400, t + 0.8);
     const ng = c.createGain(); ng.gain.setValueAtTime(1.2, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
     n.connect(nf).connect(ng).connect(out); n.start(t); n.stop(t + 1);
+    }
     // 저음 충격
     const k = c.createOscillator(); k.frequency.setValueAtTime(95, t); k.frequency.exponentialRampToValueAtTime(28, t + 0.6);
     const kg = c.createGain(); kg.gain.setValueAtTime(1.4, t); kg.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
     k.connect(kg).connect(out); k.start(t); k.stop(t + 1.2);
-    this.play('boom', { dest: out, gain: 1.3, rate: 0.85 });
-    this.play('slime_2', { dest: out, gain: 1.6, rate: 0.6 });
+    this.play('boom', { dest: out, gain: real ? 0.9 : 1.3, rate: 0.85 });
+    if (!real) this.play('slime_2', { dest: out, gain: 1.6, rate: 0.6 });
     // 그 뒤로는 침묵
-    out.gain.setTargetAtTime(0, t + 1.4, 0.4);
+    out.gain.setTargetAtTime(0, t + (real ? 2.0 : 1.4), 0.3);
     for (const o of this.scareNodes) o.stop(t + 3);
     this.scareNodes = [];
   }

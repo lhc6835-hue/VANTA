@@ -11,3 +11,7 @@ VANTA 사운드 출처 (모두 CC0 1.0 퍼블릭 도메인)
   bgm_title.mp3     : "Deep Humidity" by tinyworlds — https://opengameart.org/content/deep-humidity
 
 모든 파일은 mp3로 재인코딩했습니다.
+
+점프스케어 비명 — 사용자 제공 음원
+  scream.mp3 : "Scary Scream" by Dragon Studio (파일명 dragon-studio-scary-scream-401725, Pixabay 배포로 추정)
+               앞 무음과 끝부분 잡음을 잘라내고 짧게 페이드아웃 처리
