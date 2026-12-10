@@ -187,6 +187,7 @@ function showScreen(name) { for (const s of screens) $(s).classList.toggle('show
 
 function startGame() {
   scare.stop();
+  $('crosshair').style.visibility = '';
   audio.init();
   audio.ctx.resume();
   audio.resetMix();
@@ -418,6 +419,7 @@ function startDeath() {
   W.scareStage = 0;
   scare.start(innerWidth / innerHeight);
   $('message').classList.remove('show'); W.msgT = 0;
+  $('crosshair').style.visibility = 'hidden';
   audio.scareStart();
   audio.scareHit();
   $('scare-flash').classList.remove('go'); void $('scare-flash').offsetWidth; $('scare-flash').classList.add('go');

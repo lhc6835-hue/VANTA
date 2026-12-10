@@ -1,7 +1,7 @@
 // 죽는 순간: 닿자마자 괴물 눈이 화면으로 달려들고, 비명과 함께 빨간 섬광 → 암전
 import * as THREE from 'three';
 import { eyeMaterial } from '../monster/shaders.js';
-import { makeMouth } from '../monster/mouth.js';
+import { makeMouth, updateMouth } from '../monster/mouth.js';
 import { clamp, smoothstep, noise1 } from '../util/noise.js';
 
 // 시간표 (초): 즉시 덮침 → lunge 동안 달려듦 → blackout 에 암전 → end 에 사망 화면
@@ -39,9 +39,7 @@ export class Jumpscare {
       return { mesh: m, u, delay: i * 0.35 };
     });
     // 크게 벌린 입
-    this.mouth = makeMouth(0.36, 'scream', { brightness: 0.9, fog: false });
-    this.mouth.position.set(0.01, -0.27, 0.5);
-    this.mouth.rotation.set(0.22, 0, -0.04);
+    this.mouth = makeMouth(0.3, 'scream', { center: [0.02, -0.23], fog: false, glow: 0.55, skew: 0.26, lift: 0.06 });
     this.head.add(this.mouth);
     this.t = -1;
     this.shake = new THREE.Vector2();
@@ -72,6 +70,7 @@ export class Jumpscare {
       e.u.uPupil.value = 1.55 + 0.08 * Math.sin(t * 40 + e.delay * 7);
       e.u.uLook.value.set((Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.03, 1).normalize();
     }
+    updateMouth(this.mouth, dt, t * 3, 0.25);
     // 강한 흔들림이 점점 잦아든다
     const amp = 0.08 * (1 - smoothstep(0, JS.blackout, t)) + 0.01;
     this.camera.position.set((Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp, 0);

@@ -1,6 +1,6 @@
 // 괴물: 복도를 꽉 채우는 반타블랙 액체 몸체 + 머리 + 크기와 각도가 다른 두 눈
 import * as THREE from 'three';
-import { makeMouth, setMouth } from './mouth.js';
+import { makeMouth, setMouth, updateMouth } from './mouth.js';
 import { MONSTER, TILE, PLAYER } from '../config.js';
 import { clamp, damp, lerp, smoothstep, fbm1, noise1 } from '../util/noise.js';
 import { vantaMaterial, eyeMaterial } from './shaders.js';
@@ -147,9 +147,7 @@ export class Monster {
     ];
 
     // 입: 눈 아래, 머리 폭의 절반 남짓. 흑백 사진이라 어둠 속에서도 희게 떠 보인다
-    this.mouth = makeMouth(0.44, 'smile', { brightness: 0.85 });
-    this.mouth.position.set(0.015, -0.2, 0.505);
-    this.mouth.rotation.set(0.3, 0, -0.04);
+    this.mouth = makeMouth(0.42, 'smile', { center: [0.035, -0.2] });
     this.head.add(this.mouth);
 
     this.trail = [];
@@ -500,5 +498,6 @@ export class Monster {
     this.env = damp(this.env ?? env, env, 4, dt);
     const upView = new THREE.Vector3(0, 1, 0).transformDirection(ctx.camera.matrixWorldInverse);
     for (const e of this.eyes) e.update(dt, t, eye, aware, this.env, upView);
+    updateMouth(this.mouth, dt, t, this.env, upView);
   }
 }
