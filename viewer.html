@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>VANTA · 크리처 뷰어</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #ddd; }
+  canvas { display: block; touch-action: none; }
+  #panel { position: fixed; top: 10px; left: 10px; width: 236px; max-height: calc(100% - 20px); overflow-y: auto; background: rgba(12,12,12,0.82); border: 1px solid #2a2a2a; border-radius: 10px; padding: 12px; font-size: 13px; box-sizing: border-box; }
+  #panel.min > :not(.head) { display: none; }
+  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .head b { letter-spacing: 0.2em; font-size: 14px; }
+  .head button { background: none; border: none; color: #999; font-size: 16px; cursor: pointer; padding: 2px 6px; }
+  .label { color: #888; font-size: 11px; margin: 10px 0 5px; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .seg.three { grid-template-columns: 1fr 1fr 1fr; }
+  .seg button, .wide { background: #1b1b1b; color: #ccc; border: 1px solid #333; border-radius: 6px; padding: 8px 4px; font-size: 13px; cursor: pointer; }
+  .seg button.on { background: #e8e8e8; color: #000; border-color: #e8e8e8; }
+  .wide { width: 100%; margin-top: 4px; }
+  .wide.red { background: #3a0c0c; border-color: #6a1a1a; color: #f3c9c9; }
+  .row { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; gap: 8px; }
+  .row input[type=range] { flex: 1; }
+  .row input[type=checkbox] { width: 18px; height: 18px; }
+  #state { color: #9a9a9a; font-size: 11px; margin-top: 10px; line-height: 1.5; }
+  #hint { position: fixed; bottom: 10px; right: 12px; color: #666; font-size: 11px; text-align: right; pointer-events: none; }
+  #scare-flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle, rgba(255,40,30,0.9), rgba(140,0,0,0.95)); mix-blend-mode: screen; }
+  #scare-flash.go { animation: flash 0.9s ease-out; }
+  @keyframes flash { 0% { opacity: 1; } 12% { opacity: 0.35; } 22% { opacity: 0.85; } 45% { opacity: 0.6; } 100% { opacity: 0; } }
+  #back { position: fixed; top: 12px; right: 12px; color: #888; font-size: 12px; text-decoration: none; background: rgba(12,12,12,0.7); padding: 6px 10px; border-radius: 6px; border: 1px solid #2a2a2a; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <div class="head"><b>CREATURE</b><button id="fold" title="접기">–</button></div>
+  <div class="label">동작</div>
+  <div class="seg" id="modes">
+    <button data-m="idle" class="on">가만히</button>
+    <button data-m="walk">걷기</button>
+    <button data-m="chase">추격</button>
+    <button data-m="reverse">몸 뒤집기</button>
+  </div>
+  <div class="row"><span>속도</span><input type="range" id="tscale" min="0.1" max="1.5" step="0.05" value="1"><span id="tsv">1.0×</span></div>
+
+  <div class="label">입 모양</div>
+  <div class="seg three" id="mouths">
+    <button data-k="auto" class="on">자동</button>
+    <button data-k="smile">웃음</button>
+    <button data-k="open">벌림</button>
+  </div>
+
+  <div class="label">카메라</div>
+  <div class="row"><span>괴물 따라가기</span><input type="checkbox" id="follow" checked></div>
+  <div class="row"><span>카메라 쳐다보기</span><input type="checkbox" id="stare" checked></div>
+  <div class="seg three" id="views">
+    <button data-v="front">정면</button>
+    <button data-v="side">옆</button>
+    <button data-v="top">위</button>
+  </div>
+
+  <div class="label">보기</div>
+  <div class="row"><span>형태 보기 (회색)</span><input type="checkbox" id="clay"></div>
+  <div class="label" style="margin-top:6px">벽</div>
+  <div class="seg three" id="walls">
+    <button data-w="on" class="on">보이기</button>
+    <button data-w="ghost">반투명</button>
+    <button data-w="off">숨기기</button>
+  </div>
+  <div class="row"><span>밝기</span><input type="range" id="bright" min="0.2" max="3" step="0.05" value="1"></div>
+
+  <button class="wide red" id="scare">점프스케어 미리보기 🔊</button>
+  <div id="state"></div>
+</div>
+<a id="back" href="./">← 게임으로</a>
+<div id="hint">드래그: 회전 · 휠/핀치: 확대 · 우클릭/두 손가락: 이동</div>
+<div id="scare-flash"></div>
+<script type="module" src="./src/viewer.js"></script>
+</body>
+</html>
