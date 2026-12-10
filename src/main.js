@@ -119,6 +119,8 @@ function buildWorld(seed, floor = 1) {
       W.monster.farT = 99;
     },
     onElevatorOpen: () => { const e = W.objects.exit.group.position; audio.ding(e.x, e.z); hud.objective(); W.lights.invalidateNear(e.x, e.z, 12); },
+    armPairs: TOUCH ? 6 : 9,
+    onHandPlant: (p) => audio.handTap(p.x, p.z, p.y, Math.hypot(p.x - W.player.pos.x, p.z - W.player.pos.z)),
     onSpot: () => audio.stinger(),
     onWake: () => { audio.stinger(); hud.objective(); if (state === 'playing') hud.message(floor === 1 ? '뒤쪽 어딘가에서… 무언가가 깨어났다.' : '그것이 따라 내려왔다.', 3.5); },
     onReverse: () => audio.reverse(W.monster.headPos.x, W.monster.headPos.y),

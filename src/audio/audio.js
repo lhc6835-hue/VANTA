@@ -433,6 +433,16 @@ export class AudioEngine {
     o.connect(og).connect(out); o.start(t); o.stop(t + 0.13);
   }
 
+  // 괴물 손이 바닥·벽을 짚는 소리: 손바닥 치는 둔탁한 탁
+  handTap(x, z, y, distToPlayer) {
+    if (!this.ready || distToPlayer > 16 || !this.has('step_0')) return;
+    const near = 1 - distToPlayer / 16;
+    this.play('step_' + ((Math.random() * 10) | 0), {
+      at: [x, z, y], gain: (0.5 + Math.random() * 0.4) * (0.4 + near * 0.8),
+      rate: 0.55 + Math.random() * 0.25, lp: 1400 + near * 1600,
+    });
+  }
+
   // 출구 쪽에서 들리는 엘리베이터 기계음 (방향 단서)
   beacon(x, z) {
     this.stopBeacon();

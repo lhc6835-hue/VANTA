@@ -1,6 +1,7 @@
-// 괴물: 복도를 꽉 채우는 반타블랙 액체 몸체 + 머리 + 크기와 각도가 다른 두 눈
+// 괴물: 복도 한가운데 매달린 마디진 등뼈 + 양옆으로 뻗어 벽·천장·바닥을 짚는 긴 손가락의 팔들 + 머리
 import * as THREE from 'three';
 import { makeMouth, setMouth, updateMouth } from './mouth.js';
+import { Arms } from './arms.js';
 import { MONSTER, TILE, PLAYER } from '../config.js';
 import { clamp, damp, lerp, smoothstep, fbm1, noise1 } from '../util/noise.js';
 import { vantaMaterial, eyeMaterial } from './shaders.js';
@@ -9,17 +10,20 @@ const SP = 0.1;            // 트레일 간격
 const RINGS = 72, RAD = 30;
 const L = MONSTER.bodyLength;
 
+// 닿으면 죽는 범위 (팔들이 복도를 꽉 채운다)
 function bodyProfile(s) {
-  const fw = s < 0.55 ? Math.sqrt(Math.max(0, 1 - (1 - s / 0.55) ** 2)) : 1;
-  const frontH = lerp(0.9, 1, smoothstep(0.1, 1.6, s));
-  const u = clamp((s - (L - 3.2)) / 3.2, 0, 1);
-  const tailH = lerp(1, 0.07, smoothstep(0, 1, u));
-  const tailW = lerp(1, 0.9, u);
-  const end = s > L - 0.35 ? Math.sqrt(Math.max(0, (L - s) / 0.35)) : 1;
-  return {
-    w: MONSTER.halfWidth * Math.pow(fw, 0.3) * tailW * end,
-    h: MONSTER.height * frontH * tailH * Math.pow(fw, 0.22) * (0.6 + 0.4 * end),
-  };
+  const end = s > L - 1.5 ? Math.max(0, (L - s) / 1.5) : 1;
+  return { w: 0.76 * end, h: 1 };
+}
+
+// 등뼈: 마디마다 불거지고, 가운데가 처지며 꼬리는 바닥으로 늘어진다
+export function spine(s) {
+  const bump = Math.pow(Math.abs(Math.sin(s * Math.PI / 0.38)), 5);
+  const neck = smoothstep(0, 0.7, s);
+  const tail = 1 - smoothstep(L - 3.2, L, s);
+  const r = (0.1 + 0.08 * neck + 0.07 * bump * neck) * (0.2 + 0.8 * tail);
+  const y = 1.32 - 0.28 * smoothstep(0.4, 3.0, s) - 0.55 * smoothstep(L - 3.5, L, s) + 0.05 * Math.sin(s * 1.7);
+  return { r, y };
 }
 
 class Eye {
@@ -119,7 +123,7 @@ export class Monster {
     geo.setAttribute('position', new THREE.BufferAttribute(this.posArr, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('normal', new THREE.BufferAttribute(this.nrmArr, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aS', new THREE.BufferAttribute(sArr, 1));
-    this.bodyMat = vantaMaterial({ amp: 0.055, freq: 1.25, body: true });
+    this.bodyMat = vantaMaterial({ amp: 0.03, freq: 2.2, body: true });
     this.bodyMat.side = THREE.DoubleSide;
     this.body = new THREE.Mesh(geo, this.bodyMat);
     this.body.frustumCulled = false;
@@ -149,6 +153,8 @@ export class Monster {
     // 입: 눈 아래, 머리 폭의 절반 남짓. 흑백 사진이라 어둠 속에서도 희게 떠 보인다
     this.mouth = makeMouth(0.42, 'smile', { center: [0.035, -0.2] });
     this.head.add(this.mouth);
+
+    this.arms = new Arms(scene, maze, hooks.armPairs ?? 9, L, { onPlant: (p) => hooks.onHandPlant?.(p) });
 
     this.trail = [];
     this.headPos = new THREE.Vector2();
@@ -286,7 +292,6 @@ export class Monster {
       const s = i * SP;
       if (s > L) break;
       const pr = bodyProfile(s);
-      if (pr.h < 0.5) continue;
       const q = this.trail[i];
       if (Math.hypot(px - q.x, pz - q.y) < Math.min(pr.w, 0.76) + PLAYER.radius - 0.04) return true;
     }
@@ -405,6 +410,7 @@ export class Monster {
 
     this.buildBody();
     this.updateHead(dt, t, player, ctx);
+    this.arms.update(dt, t, (s) => this.sampleBody(s), this.speed, this.agit);
     // 쫓아오다 가까워지면 입이 벌어진다
     const hungry = (this.state === 'chase' || this.state === 'hunt') && dist < (this.mouth.userData.name === 'open' ? 8 : 7);
     setMouth(this.mouth, hungry ? 'open' : 'smile');
@@ -420,6 +426,18 @@ export class Monster {
     this.headMat.uniforms.uAgit.value = this.agit;
   }
 
+  // 몸 위 s 지점: 위치, 높이, 앞쪽(머리 쪽) 접선
+  sampleBody(s) {
+    const tr = this.trail, n = tr.length;
+    const f = Math.min(s / SP, n - 1.001);
+    const k = Math.max(0, Math.min(Math.floor(f), n - 2)), u = f - k;
+    const a = tr[k], b = tr[Math.min(n - 1, k + 1)];
+    const k0 = Math.max(0, k - 2), k1 = Math.min(n - 1, k + 3);
+    let tx = tr[k0].x - tr[k1].x, tz = tr[k0].y - tr[k1].y;
+    const tl = Math.hypot(tx, tz) || 1;
+    return { x: a.x + (b.x - a.x) * u, z: a.y + (b.y - a.y) * u, y: spine(s).y, tx: tx / tl, tz: tz / tl };
+  }
+
   buildBody() {
     const pos = this.posArr, nrm = this.nrmArr, tr = this.trail;
     const n = tr.length;
@@ -428,7 +446,7 @@ export class Monster {
     for (let j = 0; j < RAD; j++) {
       const a = (j / RAD) * Math.PI * 2;
       const c = Math.cos(a), s = Math.sin(a);
-      const e = 2 / 3.4;
+      const e = 1;
       cosT.push(Math.sign(c) * Math.pow(Math.abs(c), e));
       sinT.push(Math.sign(s) * Math.pow(Math.abs(s), e));
     }
@@ -444,22 +462,18 @@ export class Monster {
       let tx = tr[k0].x - tr[k1].x, tz = tr[k0].y - tr[k1].y;
       const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
       const sx = tz, sz = -tx; // 옆 방향
-      const pr = bodyProfile(s);
-      const hh = pr.h * 0.5;
+      const sp = spine(s);
       // 머리가 가라앉는 동안 앞부분이 부풀어 오름
       const bulge = (1 - this.emerge) * (1 - smoothstep(0, 1.5, s)) * 0.15;
+      const rr = sp.r + bulge;
       for (let j = 0; j < RAD; j++) {
         const o = (i * RAD + j) * 3;
-        // 아랫면은 바닥에 넓게 퍼져 붙는다 (뜬 것처럼 보이지 않게)
-        const bottom = sinT[j] < 0;
-        const lx = (bottom ? Math.sign(cosT[j]) * Math.pow(Math.abs(cosT[j]), 0.35) : cosT[j]) * (pr.w + bulge);
-        const ly = bottom ? -hh * Math.min(1, Math.abs(sinT[j]) * 3) : sinT[j] * (hh + bulge);
+        const lx = cosT[j] * rr, ly = sinT[j] * rr * 1.15;
         pos[o] = cx + sx * lx;
-        pos[o + 1] = hh + ly;
+        pos[o + 1] = sp.y + ly;
         pos[o + 2] = cz + sz * lx;
         let nx = sx * cosT[j], ny = sinT[j], nz = sz * cosT[j];
         // 앞/뒤 캡에선 축 방향 성분 추가
-        if (s < 0.55) { const w = 1 - s / 0.55; nx += tx * w * 1.5; nz += tz * w * 1.5; }
         const nl = Math.hypot(nx, ny, nz) || 1;
         nrm[o] = nx / nl; nrm[o + 1] = ny / nl; nrm[o + 2] = nz / nl;
       }

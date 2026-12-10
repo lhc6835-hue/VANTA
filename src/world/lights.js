@@ -65,14 +65,17 @@ export class LightSystem {
         if (noise1(t * 0.2 + s * 7) > 0.94) v = hash1(q + s) > 0.3 ? 1 : 0.1;
       }
     }
-    // 괴물 근처: 깜빡이다가 꺼진다
-    // 머리 근처 등만 꺼진다 (몸 전체로 끄면 괴물이 늘 어둠 속에 묻혀 안 보인다)
-    const head = monsterPts && monsterPts.length ? [monsterPts[monsterPts.length - 1]] : null;
+    // 괴물 근처: 머리가 다가올 땐 불안하게 깜빡이기만 하고 (검은 팔다리가 불빛 앞에 드러나도록),
+    // 꼬리가 지나가면 꺼진다. 지나간 자리는 영영 어둡다
+    const n = monsterPts ? monsterPts.length : 0;
+    const head = n ? [monsterPts[n - 1]] : null;
+    const tail = n > 1 ? [monsterPts[n - 2]] : head;
     const d = head ? LightSystem.minDist(f, head) : 99;
-    const near = 1 - smoothstep(2.0, 5.0, d);
-    if (d < 1.8) { f.kill = 1; f.restart = 2.2 + hash1(s) * 2.5; if (this.permanentKill) f.type = 'dead'; }
+    const dT = tail ? LightSystem.minDist(f, tail) : 99;
+    const near = 1 - smoothstep(1.5, 5.0, d);
+    if (dT < 1.6) { f.kill = 1; f.restart = 2.2 + hash1(s) * 2.5; if (this.permanentKill) f.type = 'dead'; }
     if (f.kill > 0) {
-      if (d < 1.8) { v = 0; }
+      if (dT < 1.6) { v = 0; }
       else {
         f.restart -= dt;
         if (f.restart <= 0) f.kill = 0;
@@ -81,7 +84,7 @@ export class LightSystem {
         v *= f.restart > 1.2 ? 0 : (hash1(k) > 0.55 ? 1 : 0.02);
       }
     } else if (near > 0) {
-      if (hash1(q * 7.13 + s) < near * 0.5) v *= 0.2;
+      if (hash1(q * 7.13 + s) < near * 0.35) v *= 0.25;
     }
     if (f.type !== 'dead' && Math.abs(v - f.level) > 0.6 && v < f.level && near > 0 && Math.random() < 0.3) this.events.push({ type: 'pop', x: f.x, z: f.z });
     return v;
