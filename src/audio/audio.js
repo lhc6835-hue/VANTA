@@ -58,7 +58,7 @@ export class AudioEngine {
     this.buf = {};
     const names = ['step_0', 'step_1', 'step_2', 'step_3', 'step_4', 'step_5', 'step_6', 'step_7', 'step_8', 'step_9',
       'door_open_1', 'door_open_2', 'door_close_1', 'door_close_2', 'creak_1', 'creak_2', 'latch', 'click', 'clunk', 'bell',
-      'slime_1', 'slime_2', 'boom', 'motor', 'power', 'zap', 'bgm_title', 'bgm_corridors', 'bgm_dread'];
+      'boom', 'motor', 'power', 'zap', 'bgm_title', 'bgm_corridors', 'bgm_dread'];
     // 짧은 효과음 먼저, 큰 배경음은 나중에
     // 다운로드는 병렬, 디코딩은 하나씩 (한꺼번에 디코딩하면 모바일에서 소리가 끊긴다)
     const order = ['bgm_title', 'scream', ...names.filter((n) => !n.startsWith('bgm_')), 'bgm_corridors', 'bgm_dread'];
@@ -289,22 +289,75 @@ export class AudioEngine {
     this.mGain = c.createGain(); this.mGain.gain.value = 0;
     this.mGain.connect(this.mOcc).connect(this.mPan).connect(this.master);
     const send = c.createGain(); send.gain.value = 0.5; this.mPan.connect(send).connect(this.reverbSend);
-    // 저음 드론 (비트가 생기게 살짝 어긋난 주파수)
-    for (const [f, a, type] of [[34, 0.4, 'sine'], [36.7, 0.35, 'sine'], [69, 0.3, 'triangle'], [103, 0.1, 'sawtooth'], [138, 0.12, 'triangle'], [146.5, 0.1, 'triangle']]) {
+    // 존재감용 저음 (작게)
+    for (const [f, a, type] of [[34, 0.22, 'sine'], [36.7, 0.18, 'sine'], [69, 0.1, 'triangle']]) {
       const o = c.createOscillator(); o.type = type; o.frequency.value = f;
       const g = c.createGain(); g.gain.value = a;
       o.connect(g).connect(this.mGain); o.start();
     }
-    // 젖은 천을 끄는 듯한 출렁임
-    const nz = this.src(this.brownBuf, true);
-    this.mSlosh = c.createBiquadFilter(); this.mSlosh.type = 'bandpass'; this.mSlosh.frequency.value = 240; this.mSlosh.Q.value = 2.2;
-    this.mSloshG = c.createGain(); this.mSloshG.gain.value = 0.5;
-    nz.connect(this.mSlosh).connect(this.mSloshG).connect(this.mGain); nz.start();
-    const nz2 = this.src(this.noiseBuf, true);
-    this.mWet = c.createBiquadFilter(); this.mWet.type = 'bandpass'; this.mWet.frequency.value = 600; this.mWet.Q.value = 3;
-    this.mWetG = c.createGain(); this.mWetG.gain.value = 0;
-    nz2.connect(this.mWet).connect(this.mWetG).connect(this.mGain); nz2.start();
-    this.gurgleT = 3;
+    // 목 긁는 숨: 아주 느린 펄스(성대가 덜덜 떨리는 쇳소리) + 거친 바람 소리
+    this.rVoice = c.createOscillator(); this.rVoice.type = 'sawtooth'; this.rVoice.frequency.value = 26;
+    this.rattleG = c.createGain(); this.rattleG.gain.value = 0;
+    const sh = c.createWaveShaper(); const cv = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; cv[i] = Math.tanh(x * 2.5); }
+    sh.curve = cv;
+    for (const [f, q, a] of [[420, 5, 1], [1150, 6, 0.55], [2600, 8, 0.22]]) {
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
+      const g = c.createGain(); g.gain.value = a;
+      this.rVoice.connect(bp).connect(g).connect(sh);
+    }
+    sh.connect(this.rattleG).connect(this.mGain);
+    this.rVoice.start();
+    const nz = this.src(this.noiseBuf, true);
+    const nb = c.createBiquadFilter(); nb.type = 'bandpass'; nb.frequency.value = 1700; nb.Q.value = 0.9;
+    this.raspG = c.createGain(); this.raspG.gain.value = 0;
+    nz.connect(nb).connect(this.raspG).connect(this.mGain); nz.start();
+    this.breathT = 1; this.crackT = 1; this.creakT = 3; this.tickT = 2;
+  }
+
+  // 숨 한 번: 들이쉴 땐 거친 바람, 내쉴 땐 그르르르 떨리는 쇳소리
+  monsterBreath(hard) {
+    const c = this.ctx, t = c.currentTime;
+    const dur = hard ? rnd(1.0, 1.4) : rnd(2.2, 3.2);
+    const tin = dur * 0.38, tout = dur * 0.55;
+    const r = this.raspG.gain, v = this.rattleG.gain, f = this.rVoice.frequency;
+    r.cancelScheduledValues(t); v.cancelScheduledValues(t); f.cancelScheduledValues(t);
+    r.setValueAtTime(r.value, t); r.linearRampToValueAtTime(hard ? 0.5 : 0.28, t + tin * 0.8); r.linearRampToValueAtTime(0.05, t + tin);
+    r.linearRampToValueAtTime(hard ? 0.22 : 0.12, t + tin + 0.1); r.linearRampToValueAtTime(0, t + tin + tout);
+    v.setValueAtTime(0, t + tin); v.linearRampToValueAtTime(hard ? 0.55 : 0.32, t + tin + 0.12); v.linearRampToValueAtTime(0, t + tin + tout);
+    f.setValueAtTime(rnd(30, 38), t + tin); f.linearRampToValueAtTime(rnd(18, 24), t + tin + tout);
+    return dur + rnd(0.1, hard ? 0.3 : 1.5);
+  }
+
+  // 관절이 꺾이는 딱 소리 (n번 연달아)
+  crack(n, dest, gain = 1) {
+    const c = this.ctx; let t = c.currentTime;
+    for (let k = 0; k < n; k++) {
+      const s = this.src(this.noiseBuf);
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = rnd(900, 3400); bp.Q.value = rnd(4, 9);
+      const g = c.createGain(); const d = rnd(0.006, 0.016);
+      g.gain.setValueAtTime(gain * rnd(0.9, 2.2), t); g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.03);
+      s.connect(bp).connect(g).connect(dest); s.start(t, rnd(0, 2.5)); s.stop(t + d + 0.04);
+      // 가끔 묵직한 뼈 울림
+      if (Math.random() < 0.35) {
+        const o = c.createOscillator(); o.frequency.setValueAtTime(rnd(140, 260), t); o.frequency.exponentialRampToValueAtTime(60, t + 0.05);
+        const og = c.createGain(); og.gain.setValueAtTime(gain * 0.5, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+        o.connect(og).connect(dest); o.start(t); o.stop(t + 0.08);
+      }
+      t += rnd(0.018, 0.09);
+    }
+  }
+
+  // 긴 손가락 끝이 표면을 타다닥 두드림
+  ticks(n, dest) {
+    const c = this.ctx; let t = c.currentTime;
+    for (let k = 0; k < n; k++) {
+      const s = this.src(this.noiseBuf);
+      const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = rnd(2500, 4200); hp.Q.value = 3;
+      const g = c.createGain(); g.gain.setValueAtTime(rnd(0.25, 0.5), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.02);
+      s.connect(hp).connect(g).connect(dest); s.start(t, rnd(0, 2.5)); s.stop(t + 0.03);
+      t += rnd(0.03, 0.07);
+    }
   }
 
   updateMonster(dt, pos, speed, occluded, state, dist) {
@@ -315,36 +368,25 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     this.setPos(this.mPan, pos.x, 1.3, pos.z);
     const moving = Math.min(1, speed / 2);
-    const base = state === 'dormant' ? 0.25 : 0.55 + moving * 0.45 + (state === 'hunt' || state === 'chase' ? 0.3 : 0);
-    this.mGain.gain.setTargetAtTime(base * 0.8, t, 0.3);
-    this.mOcc.frequency.setTargetAtTime(occluded ? 380 : 4200, t, 0.15);
-    this.mSlosh.frequency.setTargetAtTime(160 + Math.random() * 260 * (0.3 + moving), t, 0.08);
-    this.mSloshG.gain.setTargetAtTime(0.25 + moving * 0.9 * (0.6 + 0.4 * Math.random()), t, 0.05);
-    this.mWet.frequency.setTargetAtTime(350 + Math.random() * 600, t, 0.03);
-    this.mWetG.gain.setTargetAtTime(Math.random() < 0.15 * (0.3 + moving) ? 0.12 : 0, t, 0.03);
-    this.slimeT = (this.slimeT ?? 1) - dt * (0.3 + moving * 1.4);
-    if (this.slimeT <= 0 && this.has('slime_1')) {
-      this.slimeT = rnd(0.5, 1.3);
-      this.play(Math.random() < 0.7 ? 'slime_1' : 'slime_2', { dest: this.mGain, gain: rnd(1.8, 3), rate: rnd(0.45, 0.7), dur: rnd(0.4, 1.2), lp: 1800, offset: Math.random() < 0.5 ? 0 : rnd(0, 0.3) });
+    const hunting = state === 'hunt' || state === 'chase';
+    const base = state === 'dormant' ? 0.3 : 0.6 + moving * 0.4 + (hunting ? 0.25 : 0);
+    this.mGain.gain.setTargetAtTime(base * 0.9, t, 0.3);
+    this.mOcc.frequency.setTargetAtTime(occluded ? 420 : 5200, t, 0.15);
+    // 숨
+    this.breathT -= dt;
+    if (this.breathT <= 0) this.breathT = this.monsterBreath(hunting && moving > 0.3);
+    // 관절 꺾임: 움직일수록 잦다
+    this.crackT -= dt * (0.35 + moving * 2.6 + (hunting ? 0.6 : 0));
+    if (this.crackT <= 0) { this.crackT = rnd(0.4, 1.2); this.crack(1 + ((Math.random() * (moving > 0.3 ? 4 : 2)) | 0), this.mGain, 0.9); }
+    // 삐걱이는 관절
+    this.creakT -= dt * (0.25 + moving);
+    if (this.creakT <= 0 && this.has('creak_1')) {
+      this.creakT = rnd(2.5, 6);
+      this.play(Math.random() < 0.5 ? 'creak_1' : 'creak_2', { dest: this.mGain, gain: rnd(0.9, 1.5), rate: rnd(0.35, 0.6), lp: 2600, hp: 180, dur: rnd(0.5, 1.1), offset: rnd(0, 0.2) });
     }
-    this.gurgleT -= dt;
-    if (this.gurgleT <= 0) {
-      this.gurgleT = state === 'hunt' || state === 'chase' ? rnd(2, 4.5) : rnd(4, 10);
-      this.gurgle(state === 'hunt' || state === 'chase' ? 1 : 0.6);
-    }
-  }
-
-  gurgle(amt) {
-    const c = this.ctx, t = c.currentTime;
-    const s = this.src(this.noiseBuf); s.playbackRate.value = rnd(0.5, 0.8);
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 7;
-    bp.frequency.setValueAtTime(rnd(500, 750), t); bp.frequency.exponentialRampToValueAtTime(rnd(90, 140), t + 1.4);
-    const am = c.createGain(); am.gain.value = 0;
-    const lfo = c.createOscillator(); lfo.frequency.value = rnd(11, 19);
-    const lg = c.createGain(); lg.gain.value = 0.5; lfo.connect(lg).connect(am.gain);
-    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(2.2 * amt, t + 0.25); g.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
-    s.connect(bp).connect(am).connect(g).connect(this.mGain);
-    s.start(t); s.stop(t + 1.7); lfo.start(t); lfo.stop(t + 1.7);
+    // 손끝 두드림 (가만히 있을 때 더 자주: 기다리는 듯)
+    this.tickT -= dt * (state === 'dormant' ? 0.6 : 0.3 + moving * 0.8);
+    if (this.tickT <= 0) { this.tickT = rnd(1.2, 3.5); this.ticks(3 + ((Math.random() * 5) | 0), this.mGain); }
   }
 
   // ----- 공포 레이어 -----
@@ -485,13 +527,17 @@ export class AudioEngine {
 
   reverse(x, z) {
     if (!this.ready) return;
-    this.play('slime_2', { at: [x, z, 1.0], gain: 6, rate: 0.42 });
-    const c = this.ctx, t = c.currentTime, out = this.at(x, z, 1.0);
-    const s = this.src(this.brownBuf); const bp = c.createBiquadFilter(); bp.type = 'lowpass';
-    bp.frequency.setValueAtTime(120, t); bp.frequency.linearRampToValueAtTime(600, t + 0.8); bp.frequency.linearRampToValueAtTime(90, t + 1.7);
-    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(3, t + 0.6); g.gain.linearRampToValueAtTime(0, t + 1.8);
-    s.connect(bp).connect(g).connect(out); s.start(t); s.stop(t + 1.9);
+    // 몸을 뒤집을 때: 뼈가 연달아 우드득 꺾이고 관절이 길게 삐걱인다
+    const out = this.at(x, z, 1.0);
+    this.crack(9, out, 1.4);
+    setTimeout(() => this.ready && this.crack(6, out, 1.1), 450);
+    this.play('creak_2', { at: [x, z, 1.2], gain: 1.6, rate: 0.3, lp: 2200, dur: 1.4 });
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(); o.frequency.setValueAtTime(90, t + 0.2); o.frequency.exponentialRampToValueAtTime(35, t + 0.6);
+    const g = c.createGain(); g.gain.setValueAtTime(0, t + 0.2); g.gain.linearRampToValueAtTime(0.9, t + 0.22); g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+    o.connect(g).connect(out); o.start(t + 0.2); o.stop(t + 0.75);
   }
+
 
   door(x, z, open) {
     if (!this.ready) return;
@@ -615,7 +661,7 @@ export class AudioEngine {
   // 눈꺼풀이 떨어지는 젖은 소리
   scareOpen() {
     if (!this.ready || !this.scareBus) return;
-    this.play('slime_1', { dest: this.scareBus, gain: 0.5, rate: 0.32, lp: 700, dur: 2.2 });
+    this.crack(3, this.scareBus, 0.6);
   }
 
   // 동공이 번지는 순간: 모든 소리가 뚝 끊긴다
@@ -667,7 +713,6 @@ export class AudioEngine {
     const kg = c.createGain(); kg.gain.setValueAtTime(1.4, t); kg.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
     k.connect(kg).connect(out); k.start(t); k.stop(t + 1.2);
     this.play('boom', { dest: out, gain: real ? 0.9 : 1.3, rate: 0.85 });
-    if (!real) this.play('slime_2', { dest: out, gain: 1.6, rate: 0.6 });
     // 그 뒤로는 침묵
     out.gain.setTargetAtTime(0, t + (real ? 2.0 : 1.4), 0.3);
     for (const o of this.scareNodes) o.stop(t + 3);
@@ -686,7 +731,6 @@ export class AudioEngine {
     if (!this.ready) return;
     this.stopBeacon();
     this.play('boom', { gain: 1.6, rate: 0.7, reverb: true });
-    this.play('slime_2', { gain: 3, rate: 0.35 });
     this.setBgm(null);
     if (this.dread) this.dread.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.3);
     const c = this.ctx, t = c.currentTime;
