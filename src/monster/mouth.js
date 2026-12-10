@@ -1,5 +1,5 @@
 // 괴물의 입: 사람 입 사진을 흑백으로 오려, 머리 곡면에 감싸 붙이고 비틀어 놓는다.
-// 큰 눈(왼쪽 위) 쪽으로 입꼬리가 끌려 올라가고, 작은 눈 쪽은 처진다. 바깥 입술은 반타블랙으로 녹아든다.
+// 큰 눈(왼쪽 위) 쪽으로 입꼬리가 끌려 올라가고, 작은 눈 쪽은 처진다.
 import * as THREE from 'three';
 
 const loader = new THREE.TextureLoader();
@@ -61,21 +61,12 @@ const frag = /* glsl */`
     vec4 c = texture2D(map, vUv);
     if (c.a < 0.04) discard;
     float g = c.r;
-    // 바깥 입술은 검은 살갗으로 녹아든다 (오려 붙인 테두리가 보이지 않게)
-    vec2 d = (vUv - 0.5) * 2.0;
-    float ell = length(d * vec2(1.0, 1.08));
-    float melt = smoothstep(0.62, 1.0, ell);
-    // 밝은 것(이)은 덜 녹고, 입술은 많이 녹는다
-    float teeth = smoothstep(0.55, 0.85, g);
-    g *= 1.0 - melt * mix(0.8, 0.4, teeth);
-    // 입술 쪽은 한 톤 더 어둡게: 이만 하얗게 떠 보이도록
-    g = mix(g * 0.75, g, teeth);
+    // 입술까지 전부 그대로 보인다 (녹아드는 처리 없음)
     // 눈과 같은 빛: 주변광 + 위쪽에서 감싸는 빛 + 약한 자체 발광
     float wrap = dot(normalize(vViewNrm), normalize(uUpView)) * 0.5 + 0.5;
     float lit = 0.12 + uEnv * 0.8 * wrap + uGlow;
     vec3 col = vec3(g * lit * uBright);
-    float a = c.a * (1.0 - smoothstep(0.8, 1.02, ell) * (1.0 - teeth));
-    gl_FragColor = vec4(col, a);
+    gl_FragColor = vec4(col, c.a);
     #include <colorspace_fragment>
     #include <fog_fragment>
   }`;
