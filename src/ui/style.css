@@ -98,6 +98,7 @@ html.touch .panel { padding: 22px 30px; min-width: 300px; max-height: 92vh; over
 #scare-flash {
   position: fixed; inset: 0; pointer-events: none; z-index: 50; opacity: 0;
   background: radial-gradient(ellipse at center, rgba(255, 30, 20, 1) 0%, rgba(200, 0, 0, 0.95) 50%, rgba(90, 0, 0, 0.95) 100%);
+  mix-blend-mode: screen; /* 검은 곳만 붉게, 흰 눈은 그대로 보인다 */
 }
 #scare-flash.go { animation: scareflash 0.9s ease-out forwards; }
 @keyframes scareflash {

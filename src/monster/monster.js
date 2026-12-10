@@ -1,5 +1,6 @@
 // 괴물: 복도를 꽉 채우는 반타블랙 액체 몸체 + 머리 + 크기와 각도가 다른 두 눈
 import * as THREE from 'three';
+import { makeMouth, setMouth } from './mouth.js';
 import { MONSTER, TILE, PLAYER } from '../config.js';
 import { clamp, damp, lerp, smoothstep, fbm1, noise1 } from '../util/noise.js';
 import { vantaMaterial, eyeMaterial } from './shaders.js';
@@ -144,6 +145,12 @@ export class Monster {
       new Eye(this.head, { pos: onSurface(-0.36, 0.16, 0.115), radius: 0.115, tilt: 0.24, yaw: -0.08, pitch: -0.03, seed: 3.1, lidUp: 0.46, lidDown: 0.34, lag: 9 }),
       new Eye(this.head, { pos: onSurface(0.34, -0.02, 0.068), radius: 0.068, tilt: -0.14, yaw: 0.12, pitch: 0.06, seed: 7.7, lidUp: 0.38, lidDown: 0.26, lag: 4.5 }),
     ];
+
+    // 입: 눈 아래, 머리 폭의 절반 남짓. 흑백 사진이라 어둠 속에서도 희게 떠 보인다
+    this.mouth = makeMouth(0.44, 'smile', { brightness: 0.85 });
+    this.mouth.position.set(0.015, -0.2, 0.505);
+    this.mouth.rotation.set(0.3, 0, -0.04);
+    this.head.add(this.mouth);
 
     this.trail = [];
     this.headPos = new THREE.Vector2();
@@ -400,6 +407,9 @@ export class Monster {
 
     this.buildBody();
     this.updateHead(dt, t, player, ctx);
+    // 쫓아오다 가까워지면 입이 벌어진다
+    const hungry = (this.state === 'chase' || this.state === 'hunt') && dist < (this.mouth.userData.name === 'open' ? 8 : 7);
+    setMouth(this.mouth, hungry ? 'open' : 'smile');
 
     // 몸체 샘플점
     this.points.length = 0;

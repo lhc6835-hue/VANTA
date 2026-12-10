@@ -627,7 +627,7 @@ export class AudioEngine {
     const curve = new Float32Array(1024);
     for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 4); }
     shaper.curve = curve;
-    const sg = c.createGain(); sg.gain.setValueAtTime(0, t); sg.gain.linearRampToValueAtTime(0.5, t + 0.015); sg.gain.setTargetAtTime(0, t + 0.5, 0.25);
+    const sg = c.createGain(); sg.gain.setValueAtTime(0, t); sg.gain.linearRampToValueAtTime(0.85, t + 0.005); sg.gain.setTargetAtTime(0, t + 0.55, 0.22);
     const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8;
     bp.frequency.setValueAtTime(2600, t); bp.frequency.exponentialRampToValueAtTime(700, t + 1.2);
     shaper.connect(bp).connect(sg).connect(out);
@@ -644,7 +644,7 @@ export class AudioEngine {
     // 노이즈 파열
     const n = this.src(this.noiseBuf); const nf = c.createBiquadFilter(); nf.type = 'lowpass';
     nf.frequency.setValueAtTime(9000, t); nf.frequency.exponentialRampToValueAtTime(400, t + 0.8);
-    const ng = c.createGain(); ng.gain.setValueAtTime(0.9, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    const ng = c.createGain(); ng.gain.setValueAtTime(1.2, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
     n.connect(nf).connect(ng).connect(out); n.start(t); n.stop(t + 1);
     // 저음 충격
     const k = c.createOscillator(); k.frequency.setValueAtTime(95, t); k.frequency.exponentialRampToValueAtTime(28, t + 0.6);

@@ -417,7 +417,11 @@ function startDeath() {
   W.player.frozen = true;
   W.scareStage = 0;
   scare.start(innerWidth / innerHeight);
+  $('message').classList.remove('show'); W.msgT = 0;
   audio.scareStart();
+  audio.scareHit();
+  $('scare-flash').classList.remove('go'); void $('scare-flash').offsetWidth; $('scare-flash').classList.add('go');
+  navigator.vibrate?.([250, 40, 150]);
   hud.show(false);
   touch?.show(false);
   $('prompt').classList.remove('show');
@@ -448,16 +452,9 @@ function update(dt) {
   } else if (state === 'playing') {
     updatePlaying(dt);
   } else if (state === 'dying') {
-    // 점프스케어: 암전 → 눈이 천천히 떠짐 → 응시 → 덮침 → 사망 화면
+    // 점프스케어: 닿는 즉시 터진다 (startDeath 에서 소리·섬광)
     W.deathT += dt;
     scare.update(dt);
-    if (W.scareStage === 0 && W.deathT > JS.black + 0.1) { W.scareStage = 1; audio.scareOpen(); }
-    if (W.scareStage === 1 && W.deathT > JS.holdEnd) { W.scareStage = 2; audio.scareSilence(); }
-    if (W.scareStage === 2 && W.deathT > JS.hit) {
-      W.scareStage = 3; audio.scareHit();
-      $('scare-flash').classList.remove('go'); void $('scare-flash').offsetWidth; $('scare-flash').classList.add('go');
-      navigator.vibrate?.([60, 30, 200]);
-    }
     if (W.deathT > JS.end && !$('death').classList.contains('show')) {
       const prev = getBest(), rec = W.floor > prev;
       if (rec) localStorage.setItem(BEST_KEY, W.floor);

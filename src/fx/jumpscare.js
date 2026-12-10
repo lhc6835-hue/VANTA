@@ -1,11 +1,11 @@
-// 죽는 순간: 암전 → 어둠 속에서 눈 두 개가 천천히 떠진다 → 깜빡이지 않고 응시 → 덮친다
+// 죽는 순간: 닿자마자 괴물 눈이 화면으로 달려들고, 비명과 함께 빨간 섬광 → 암전
 import * as THREE from 'three';
 import { eyeMaterial } from '../monster/shaders.js';
+import { makeMouth } from '../monster/mouth.js';
 import { clamp, smoothstep, noise1 } from '../util/noise.js';
 
-// 시간표 (초)
-// 암전 → 천천히 뜸 → 3초 응시 → 동공이 커짐 → 잠깐 정적 → 비명 + 빨간 섬광
-export const JS = { black: 0.9, openEnd: 3.4, holdEnd: 6.4, dilate: 0.45, hit: 7.5, end: 8.4 };
+// 시간표 (초): 즉시 덮침 → lunge 동안 달려듦 → blackout 에 암전 → end 에 사망 화면
+export const JS = { hit: 0, lunge: 0.14, blackout: 0.9, end: 1.7 };
 
 const onSurface = (x, y, r) => {
   const d = new THREE.Vector3(x, y, 1).normalize();
@@ -17,7 +17,7 @@ export class Jumpscare {
   constructor() {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0, 0, 0);
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.02, 20);
+    this.camera = new THREE.PerspectiveCamera(50, 1, 0.02, 20);
     this.head = new THREE.Group();
     this.scene.add(this.head);
     // 괴물의 실제 눈과 같은 배치: 크기·기울기·높이가 다르다
@@ -38,6 +38,11 @@ export class Jumpscare {
       // 왼쪽 큰 눈이 아주 조금 먼저 뜬다
       return { mesh: m, u, delay: i * 0.35 };
     });
+    // 크게 벌린 입
+    this.mouth = makeMouth(0.36, 'scream', { brightness: 0.9, fog: false });
+    this.mouth.position.set(0.01, -0.27, 0.5);
+    this.mouth.rotation.set(0.22, 0, -0.04);
+    this.head.add(this.mouth);
     this.t = -1;
     this.shake = new THREE.Vector2();
   }
@@ -47,9 +52,9 @@ export class Jumpscare {
   start(aspect) {
     this.t = 0;
     this.camera.aspect = aspect; this.camera.updateProjectionMatrix();
-    this.head.position.set(0.02, -0.07, -2.05);
+    this.head.position.set(0.02, 0.1, -2.2);
     this.head.rotation.set(0, 0, 0.05);
-    for (const e of this.eyes) { e.u.uOpen.value = 0; e.u.uPupil.value = 0.85; e.u.uLook.value.set(0, 0, 1); }
+    for (const e of this.eyes) { e.u.uOpen.value = 1; e.u.uPupil.value = 1.55; e.u.uGlow.value = 0.6; e.u.uLook.value.set(0, 0, 1); }
   }
 
   setAspect(a) { this.camera.aspect = a; this.camera.updateProjectionMatrix(); }
@@ -58,28 +63,22 @@ export class Jumpscare {
     if (this.t < 0) return;
     this.t += dt;
     const t = this.t;
-    const { black, openEnd, holdEnd, dilate, hit } = JS;
+    // 한순간에 얼굴 앞까지 달려든다 (빠르게 붙고 살짝 튕김)
+    const k = smoothstep(0, JS.lunge, t);
+    const bounce = Math.sin(clamp((t - JS.lunge) / 0.25, 0, 1) * Math.PI) * 0.05;
+    this.head.position.z = -2.2 + 0.85 * k + bounce; // 눈과 입이 화면을 꽉 채우는 거리에서 멈춘다
     for (const e of this.eyes) {
-      // 천천히, 걸리듯이 뜬다. 평소 크기까지만 (부릅뜨지 않는다), 깜빡이지 않는다
-      let o = smoothstep(black + e.delay, openEnd, t);
-      o = o - 0.04 * Math.max(0, Math.sin(o * 9)) * (1 - o);
-      e.u.uOpen.value = clamp(o, 0, 1);
-      // 응시가 끝나면 빈 동공이 확 번진다
-      const d = smoothstep(holdEnd, holdEnd + dilate, t);
-      e.u.uPupil.value = 0.85 + 0.75 * d * d; // 흰자가 가는 테두리로만 남을 만큼
-      e.u.uGlow.value = 0.42 + 0.1 * smoothstep(openEnd, holdEnd, t);
-      e.u.uLook.value.set(noise1(t * 3 + e.delay * 9) * 0.01 * (1 - d), noise1(t * 2.6 + 4 + e.delay) * 0.008 * (1 - d), 1).normalize();
+      // 동공은 흰자를 거의 다 먹을 만큼 커져 있고, 떨린다
+      e.u.uPupil.value = 1.55 + 0.08 * Math.sin(t * 40 + e.delay * 7);
+      e.u.uLook.value.set((Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.03, 1).normalize();
     }
-    // 아주 천천히 다가온다
-    this.head.position.z = -2.05 + 0.3 * smoothstep(black, hit, t);
-    // 비명 순간에만 흔들림
-    const amp = t >= hit ? 0.03 * (1 - smoothstep(hit, hit + 0.4, t)) : 0.0012;
+    // 강한 흔들림이 점점 잦아든다
+    const amp = 0.08 * (1 - smoothstep(0, JS.blackout, t)) + 0.01;
     this.camera.position.set((Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp, 0);
-    this.camera.rotation.z = (Math.random() - 0.5) * amp * 0.6;
+    this.camera.rotation.z = (Math.random() - 0.5) * amp * 1.2;
   }
 
-  // 덮친 뒤 암전 여부
-  get blackout() { return this.t >= JS.hit + 0.12; }
+  get blackout() { return this.t >= JS.blackout; }
 
   render(renderer) {
     if (this.blackout) { renderer.setClearColor(0x000000, 1); renderer.clear(); return; }
